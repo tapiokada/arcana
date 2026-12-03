@@ -117,7 +117,36 @@ const LANDMARKS = {
 
 const TINT = { W: '#fff3c0', U: '#4aa0ff', B: '#7a4aff', R: '#ff5a2a', G: '#3aa03a', C: '#9aa4ae' };
 
+// 背景ごとの光源（光の位置・色）。油彩調の陰影づけに使う
+const LIGHT = {
+  ruins: [220, 40, '#ffd9a0'], temple: [150, 20, '#fff2c8'], sky: [80, 30, '#fff8e0'], dawn: [150, 200, '#ffd08a'],
+  night: [245, 45, '#cfd8ff'], library: [60, 30, '#ffcf8a'], sea: [230, 30, '#fff4d0'], desert: [230, 60, '#fff0b0'],
+  cave: [150, 70, '#9fb4ff'], crypt: [60, 50, '#d8d0ff'], swamp: [200, 40, '#e0f0b0'], volcano: [150, 90, '#ff8a3a'],
+  forest: [200, 10, '#fff6c0'], meadow: [60, 20, '#fff8d8'], castle: [240, 30, '#fff2d0'], shore: [220, 30, '#fff8e0'],
+  peaks: [80, 20, '#ffffff'], glade: [130, 0, '#fff4b0'], storm: [150, 10, '#c8d0ff'], dusk: [150, 190, '#ffb070'],
+};
+
+function rays(lx, ly, col, seed) {
+  let out = '';
+  for (let i = 0; i < 6; i++) {
+    const ang = ((seed * 37 + i * 61) % 140 + 20) * Math.PI / 180 + (ly > 150 ? Math.PI : 0);
+    const len = 320;
+    const w = 0.05 + ((seed + i) % 3) * 0.025;
+    const x1 = lx + Math.cos(ang - w) * len, y1 = ly + Math.sin(ang - w) * len;
+    const x2 = lx + Math.cos(ang + w) * len, y2 = ly + Math.sin(ang + w) * len;
+    out += `<path d="M${lx} ${ly} L${x1.toFixed(0)} ${y1.toFixed(0)} L${x2.toFixed(0)} ${y2.toFixed(0)}Z" fill="${col}" opacity="${(0.05 + (i % 3) * 0.025).toFixed(3)}"/>`;
+  }
+  return `<g filter="url(#soft)" style="mix-blend-mode:screen">${out}</g>`;
+}
+
+function hashStr(s) { let h = 7; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; }
+
 /**
+ * 油彩調の仕上げを掛けて SVG を返す。
+ * - 筆致: 全体の輪郭を揺らす（feTurbulence + feDisplacementMap）
+ * - 立体感: 主題に光源方向からの陰影とハイライト（feSpecularLighting）、落ち影
+ * - 空気感: 地平線の霞、光源のにじみ、周辺減光
+ * - 画肌: 筆のストローク模様とキャンバスの粒子
  * @param {object} spec { scene, motif, color }  color: W/U/B/R/G/C
  */
 function render({ scene, motif, color = 'C' }) {
@@ -125,8 +154,57 @@ function render({ scene, motif, color = 'C' }) {
   const mo = MOTIFS[motif] || LANDMARKS[motif];
   if (!sc) throw new Error('unknown scene ' + scene);
   if (!mo) throw new Error('unknown motif ' + motif);
-  const c = { ink: '#1e1b24', glow: ACCENT[color] || ACCENT.C, light: '#fff7e0' };
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 220">${sc()}<rect width="300" height="220" fill="${TINT[color] || TINT.C}" opacity=".12"/><g>${mo(c)}</g><rect width="300" height="220" fill="none" stroke="#0004" stroke-width="6"/></svg>`;
+  const seed = hashStr(motif) % 997;
+  const [lx, ly, lcol] = LIGHT[scene] || [150, 20, '#fff4d8'];
+  const az = (Math.atan2(-(ly - 110), lx - 150) * 180) / Math.PI; // 主題の中心から見た光源の方向
+  // 主題の影色は平板な黒でなく、上が明るく下が暗いグラデーション
+  const c = { ink: 'url(#ink)', glow: ACCENT[color] || ACCENT.C, light: '#fff7e0' };
+  const defs = `<defs>
+<linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="${lx}" y1="${Math.min(ly, 40)}" x2="${300 - lx}" y2="205"><stop offset="0" stop-color="#4b3b44"/><stop offset=".5" stop-color="#241b24"/><stop offset="1" stop-color="#0d090f"/></linearGradient>
+<radialGradient id="lightGlow" cx="${lx / 300}" cy="${ly / 220}" r=".75"><stop offset="0" stop-color="${lcol}" stop-opacity=".38"/><stop offset=".3" stop-color="${lcol}" stop-opacity=".1"/><stop offset="1" stop-color="${lcol}" stop-opacity="0"/></radialGradient>
+<radialGradient id="vignette" cx=".5" cy=".48" r=".72"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#0a0608" stop-opacity=".72"/></radialGradient>
+<linearGradient id="haze" x1="0" y1="0" x2="0" y2="1"><stop offset=".45" stop-color="${lcol}" stop-opacity="0"/><stop offset=".78" stop-color="${lcol}" stop-opacity=".22"/><stop offset="1" stop-color="${lcol}" stop-opacity=".05"/></linearGradient>
+<filter id="paint" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="2" seed="${seed}" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="5" xChannelSelector="R" yChannelSelector="G"/></filter>
+<filter id="soft"><feGaussianBlur stdDeviation="1.6"/></filter>
+<filter id="volume" x="-20%" y="-20%" width="140%" height="140%">
+  <feGaussianBlur in="SourceAlpha" stdDeviation="3.5" result="bump"/>
+  <feSpecularLighting in="bump" surfaceScale="4" specularConstant="0.7" specularExponent="28" lighting-color="${lcol}" result="spec"><feDistantLight azimuth="${az.toFixed(0)}" elevation="38"/></feSpecularLighting>
+  <feComposite in="spec" in2="SourceAlpha" operator="in" result="specIn"/>
+  <feDiffuseLighting in="bump" surfaceScale="5" diffuseConstant="1" lighting-color="#ffffff" result="diff"><feDistantLight azimuth="${az.toFixed(0)}" elevation="50"/></feDiffuseLighting>
+  <feComposite in="SourceGraphic" in2="diff" operator="arithmetic" k1="0.75" k2="0.3" k3="0" k4="0" result="shaded"/>
+  <feComposite in="shaded" in2="specIn" operator="arithmetic" k1="0" k2="1" k3="0.4" k4="0" result="lit"/>
+  <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="sb"/><feOffset in="sb" dx="${((150 - lx) / 40).toFixed(1)}" dy="5" result="so"/>
+  <feFlood flood-color="#05030a" flood-opacity=".55"/><feComposite in2="so" operator="in" result="shadow"/>
+  <feOffset in="SourceAlpha" dx="${(-(lx - 150) / 60).toFixed(1)}" dy="${(-(ly - 110) / 60 + 1).toFixed(1)}" result="away"/>
+  <feComposite in="SourceAlpha" in2="away" operator="out" result="edge"/><feGaussianBlur in="edge" stdDeviation="0.8" result="edgeB"/>
+  <feFlood flood-color="${lcol}" flood-opacity=".9"/><feComposite in2="edgeB" operator="in" result="rim"/>
+  <feMerge><feMergeNode in="shadow"/><feMergeNode in="lit"/><feMergeNode in="rim"/></feMerge>
+</filter>
+<filter id="clouds" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.008 0.02" numOctaves="4" seed="${seed + 11}"/><feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 0.97  0 0 0 0 0.92  0 0 0 2.2 -1.05"/><feGaussianBlur stdDeviation="1.2"/></filter>
+<filter id="earth" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.03 0.08" numOctaves="3" seed="${seed + 5}"/><feColorMatrix type="matrix" values="0 0 0 0 0.1  0 0 0 0 0.07  0 0 0 0 0.05  0 0 0 1.8 -0.7"/></filter>
+<linearGradient id="skyMask" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#fff"/><stop offset=".75" stop-color="#000"/></linearGradient>
+<linearGradient id="earthMask" x1="0" y1="0" x2="0" y2="1"><stop offset=".72" stop-color="#000"/><stop offset=".85" stop-color="#fff"/></linearGradient>
+<mask id="mSky"><rect width="300" height="220" fill="url(#skyMask)"/></mask>
+<mask id="mEarth"><rect width="300" height="220" fill="url(#earthMask)"/></mask>
+<filter id="strokes" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.012 0.16" numOctaves="3" seed="${seed + 3}"/><feColorMatrix type="matrix" values="0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 1.6 -0.55"/></filter>
+<filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="${seed + 7}"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncA type="linear" slope="0.45"/></feComponentTransfer></filter>
+<filter id="grade"><feColorMatrix type="saturate" values="1.18" result="sat"/><feComponentTransfer in="sat"><feFuncR type="table" tableValues="0.02 0.22 0.55 0.86 1"/><feFuncG type="table" tableValues="0.02 0.2 0.52 0.84 0.98"/><feFuncB type="table" tableValues="0.04 0.2 0.5 0.8 0.95"/></feComponentTransfer></filter>
+</defs>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 220">${defs}
+<g filter="url(#grade)">
+ <g filter="url(#paint)">${sc()}
+  <rect width="300" height="220" filter="url(#clouds)" mask="url(#mSky)" opacity="${['night', 'cave', 'crypt', 'library'].includes(scene) ? 0.12 : 0.38}" style="mix-blend-mode:soft-light"/>
+  <rect width="300" height="220" filter="url(#earth)" mask="url(#mEarth)" opacity=".7" style="mix-blend-mode:multiply"/>
+  <rect width="300" height="220" fill="url(#haze)"/><rect width="300" height="220" fill="${TINT[color] || TINT.C}" opacity=".10"/></g>
+ <rect width="300" height="220" fill="url(#lightGlow)" style="mix-blend-mode:screen"/>
+ ${['library'].includes(scene) ? '' : rays(lx, ly, lcol, seed)}
+ <g filter="url(#paint)"><g filter="url(#volume)">${mo(c)}</g></g>
+ <rect width="300" height="220" fill="url(#lightGlow)" opacity=".45" style="mix-blend-mode:soft-light"/>
+</g>
+<rect width="300" height="220" filter="url(#strokes)" style="mix-blend-mode:overlay" opacity=".4"/>
+<rect width="300" height="220" filter="url(#grain)" style="mix-blend-mode:overlay" opacity=".35"/>
+<rect width="300" height="220" fill="url(#vignette)"/>
+</svg>`;
 }
 
 module.exports = { render, SCENES, MOTIFS, LANDMARKS, helpers: { sky, ground, column, stars, head, robe, line, glowDot, wingPath, gear } };

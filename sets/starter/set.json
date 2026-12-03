@@ -11,7 +11,7 @@
   "cards": [
     {
       "id": "AD-001",
-      "image": "images/AD-001.svg",
+      "image": "images/AD-001.jpg",
       "name": "見習い衛兵",
       "cost": "{W}",
       "types": [
@@ -28,7 +28,7 @@
     },
     {
       "id": "AD-002",
-      "image": "images/AD-002.svg",
+      "image": "images/AD-002.jpg",
       "name": "暁の天馬",
       "cost": "{1}{W}",
       "types": [
@@ -46,7 +46,7 @@
     },
     {
       "id": "AD-003",
-      "image": "images/AD-003.svg",
+      "image": "images/AD-003.jpg",
       "name": "聖堂の守護者",
       "cost": "{3}{W}",
       "types": [
@@ -65,7 +65,7 @@
     },
     {
       "id": "AD-004",
-      "image": "images/AD-004.svg",
+      "image": "images/AD-004.jpg",
       "name": "癒しの光",
       "cost": "{1}{W}",
       "types": [
@@ -90,7 +90,7 @@
     },
     {
       "id": "AD-005",
-      "image": "images/AD-005.svg",
+      "image": "images/AD-005.jpg",
       "name": "聖なる懲罰",
       "cost": "{1}{W}",
       "types": [
@@ -117,7 +117,7 @@
     },
     {
       "id": "AD-006",
-      "image": "images/AD-006.svg",
+      "image": "images/AD-006.jpg",
       "name": "守護の加護",
       "cost": "{W}",
       "types": [
@@ -144,7 +144,7 @@
     },
     {
       "id": "AD-007",
-      "image": "images/AD-007.svg",
+      "image": "images/AD-007.jpg",
       "name": "集いの角笛",
       "cost": "{3}{W}",
       "types": [
@@ -176,7 +176,7 @@
     },
     {
       "id": "AD-008",
-      "image": "images/AD-008.svg",
+      "image": "images/AD-008.jpg",
       "name": "光輝の将軍セリア",
       "cost": "{2}{W}{W}",
       "types": [
@@ -205,7 +205,7 @@
     },
     {
       "id": "AD-009",
-      "image": "images/AD-009.svg",
+      "image": "images/AD-009.jpg",
       "name": "霧の斥候",
       "cost": "{1}{U}",
       "types": [
@@ -224,7 +224,7 @@
     },
     {
       "id": "AD-010",
-      "image": "images/AD-010.svg",
+      "image": "images/AD-010.jpg",
       "name": "叡智の閃き",
       "cost": "{2}{U}",
       "types": [
@@ -245,7 +245,7 @@
     },
     {
       "id": "AD-011",
-      "image": "images/AD-011.svg",
+      "image": "images/AD-011.jpg",
       "name": "引き潮",
       "cost": "{1}{U}",
       "types": [
@@ -266,7 +266,7 @@
     },
     {
       "id": "AD-012",
-      "image": "images/AD-012.svg",
+      "image": "images/AD-012.jpg",
       "name": "凍結の息吹",
       "cost": "{U}",
       "types": [
@@ -291,7 +291,7 @@
     },
     {
       "id": "AD-013",
-      "image": "images/AD-013.svg",
+      "image": "images/AD-013.jpg",
       "name": "否認の言葉",
       "cost": "{U}{U}",
       "types": [
@@ -312,7 +312,7 @@
     },
     {
       "id": "AD-014",
-      "image": "images/AD-014.svg",
+      "image": "images/AD-014.jpg",
       "name": "風読みの精霊",
       "cost": "{2}{U}",
       "types": [
@@ -342,7 +342,7 @@
     },
     {
       "id": "AD-015",
-      "image": "images/AD-015.svg",
+      "image": "images/AD-015.jpg",
       "name": "深淵の大海蛇",
       "cost": "{4}{U}",
       "types": [
@@ -360,7 +360,7 @@
     },
     {
       "id": "AD-016",
-      "image": "images/AD-016.svg",
+      "image": "images/AD-016.jpg",
       "name": "時の賢者オルド",
       "cost": "{2}{U}{U}",
       "types": [
@@ -391,7 +391,7 @@
     },
     {
       "id": "AD-017",
-      "image": "images/AD-017.svg",
+      "image": "images/AD-017.jpg",
       "name": "腐肉喰らいの鼠",
       "cost": "{B}",
       "types": [
@@ -409,7 +409,7 @@
     },
     {
       "id": "AD-018",
-      "image": "images/AD-018.svg",
+      "image": "images/AD-018.jpg",
       "name": "骨鳴りの兵",
       "cost": "{1}{B}",
       "types": [
@@ -438,7 +438,7 @@
     },
     {
       "id": "AD-019",
-      "image": "images/AD-019.svg",
+      "image": "images/AD-019.jpg",
       "name": "生命吸収",
       "cost": "{2}{B}",
       "types": [
@@ -464,7 +464,7 @@
     },
     {
       "id": "AD-020",
-      "image": "images/AD-020.svg",
+      "image": "images/AD-020.jpg",
       "name": "墓所からの呼び声",
       "cost": "{1}{B}",
       "types": [
@@ -486,7 +486,7 @@
     },
     {
       "id": "AD-021",
-      "image": "images/AD-021.svg",
+      "image": "images/AD-021.jpg",
       "name": "終焉の囁き",
       "cost": "{2}{B}",
       "types": [
@@ -507,7 +507,7 @@
     },
     {
       "id": "AD-022",
-      "image": "images/AD-022.svg",
+      "image": "images/AD-022.jpg",
       "name": "思考の腐蝕",
       "cost": "{1}{B}",
       "types": [
@@ -529,7 +529,7 @@
     },
     {
       "id": "AD-023",
-      "image": "images/AD-023.svg",
+      "image": "images/AD-023.jpg",
       "name": "夜宴の吸血鬼",
       "cost": "{3}{B}",
       "types": [
@@ -548,7 +548,7 @@
     },
     {
       "id": "AD-024",
-      "image": "images/AD-024.svg",
+      "image": "images/AD-024.jpg",
       "name": "冥府の王ヴァルゴス",
       "cost": "{3}{B}{B}",
       "types": [
@@ -586,7 +586,7 @@
     },
     {
       "id": "AD-025",
-      "image": "images/AD-025.svg",
+      "image": "images/AD-025.jpg",
       "name": "火花の小鬼",
       "cost": "{R}",
       "types": [
@@ -604,7 +604,7 @@
     },
     {
       "id": "AD-026",
-      "image": "images/AD-026.svg",
+      "image": "images/AD-026.jpg",
       "name": "雷撃の矢",
       "cost": "{R}",
       "types": [
@@ -626,7 +626,7 @@
     },
     {
       "id": "AD-027",
-      "image": "images/AD-027.svg",
+      "image": "images/AD-027.jpg",
       "name": "闘志の炎",
       "cost": "{R}",
       "types": [
@@ -652,7 +652,7 @@
     },
     {
       "id": "AD-028",
-      "image": "images/AD-028.svg",
+      "image": "images/AD-028.jpg",
       "name": "戦場の狂戦士",
       "cost": "{2}{R}",
       "types": [
@@ -681,7 +681,7 @@
     },
     {
       "id": "AD-029",
-      "image": "images/AD-029.svg",
+      "image": "images/AD-029.jpg",
       "name": "ゴブリンの扇動者",
       "cost": "{2}{R}",
       "types": [
@@ -721,7 +721,7 @@
     },
     {
       "id": "AD-030",
-      "image": "images/AD-030.svg",
+      "image": "images/AD-030.jpg",
       "name": "溶岩の巨人",
       "cost": "{4}{R}",
       "types": [
@@ -739,7 +739,7 @@
     },
     {
       "id": "AD-031",
-      "image": "images/AD-031.svg",
+      "image": "images/AD-031.jpg",
       "name": "灼熱の嵐",
       "cost": "{2}{R}{R}",
       "types": [
@@ -761,7 +761,7 @@
     },
     {
       "id": "AD-032",
-      "image": "images/AD-032.svg",
+      "image": "images/AD-032.jpg",
       "name": "紅蓮竜ヴォルカリオン",
       "cost": "{4}{R}{R}",
       "types": [
@@ -795,7 +795,7 @@
     },
     {
       "id": "AD-033",
-      "image": "images/AD-033.svg",
+      "image": "images/AD-033.jpg",
       "name": "森のエルフ",
       "cost": "{G}",
       "types": [
@@ -819,7 +819,7 @@
     },
     {
       "id": "AD-034",
-      "image": "images/AD-034.svg",
+      "image": "images/AD-034.jpg",
       "name": "樫の森の熊",
       "cost": "{1}{G}",
       "types": [
@@ -834,7 +834,7 @@
     },
     {
       "id": "AD-035",
-      "image": "images/AD-035.svg",
+      "image": "images/AD-035.jpg",
       "name": "大樹の番人",
       "cost": "{3}{G}",
       "types": [
@@ -852,7 +852,7 @@
     },
     {
       "id": "AD-036",
-      "image": "images/AD-036.svg",
+      "image": "images/AD-036.jpg",
       "name": "野生の膨張",
       "cost": "{G}",
       "types": [
@@ -875,7 +875,7 @@
     },
     {
       "id": "AD-037",
-      "image": "images/AD-037.svg",
+      "image": "images/AD-037.jpg",
       "name": "成長の儀式",
       "cost": "{1}{G}",
       "types": [
@@ -897,7 +897,7 @@
     },
     {
       "id": "AD-038",
-      "image": "images/AD-038.svg",
+      "image": "images/AD-038.jpg",
       "name": "自然の還元",
       "cost": "{1}{G}",
       "types": [
@@ -918,7 +918,7 @@
     },
     {
       "id": "AD-039",
-      "image": "images/AD-039.svg",
+      "image": "images/AD-039.jpg",
       "name": "獣の咆哮",
       "cost": "{2}{G}",
       "types": [
@@ -949,7 +949,7 @@
     },
     {
       "id": "AD-040",
-      "image": "images/AD-040.svg",
+      "image": "images/AD-040.jpg",
       "name": "古森の主グラドン",
       "cost": "{3}{G}{G}",
       "types": [
@@ -983,7 +983,7 @@
     },
     {
       "id": "AD-041",
-      "image": "images/AD-041.svg",
+      "image": "images/AD-041.jpg",
       "name": "真鍮の番兵",
       "cost": "{3}",
       "types": [
@@ -999,7 +999,7 @@
     },
     {
       "id": "AD-042",
-      "image": "images/AD-042.svg",
+      "image": "images/AD-042.jpg",
       "name": "魔力の宝珠",
       "cost": "{2}",
       "types": [
@@ -1017,7 +1017,7 @@
     },
     {
       "id": "AD-043",
-      "image": "images/AD-043.svg",
+      "image": "images/AD-043.jpg",
       "name": "勇者の長剣",
       "cost": "{2}",
       "types": [
@@ -1052,7 +1052,7 @@
     },
     {
       "id": "AD-044",
-      "image": "images/AD-044.svg",
+      "image": "images/AD-044.jpg",
       "name": "賢者の書",
       "cost": "{3}",
       "types": [
@@ -1085,7 +1085,7 @@
         "Plains"
       ],
       "rarity": "basic",
-      "image": "images/AD-L1.svg"
+      "image": "images/AD-L1.jpg"
     },
     {
       "id": "AD-L2",
@@ -1100,7 +1100,7 @@
         "Island"
       ],
       "rarity": "basic",
-      "image": "images/AD-L2.svg"
+      "image": "images/AD-L2.jpg"
     },
     {
       "id": "AD-L3",
@@ -1115,7 +1115,7 @@
         "Swamp"
       ],
       "rarity": "basic",
-      "image": "images/AD-L3.svg"
+      "image": "images/AD-L3.jpg"
     },
     {
       "id": "AD-L4",
@@ -1130,7 +1130,7 @@
         "Mountain"
       ],
       "rarity": "basic",
-      "image": "images/AD-L4.svg"
+      "image": "images/AD-L4.jpg"
     },
     {
       "id": "AD-L5",
@@ -1145,7 +1145,7 @@
         "Forest"
       ],
       "rarity": "basic",
-      "image": "images/AD-L5.svg"
+      "image": "images/AD-L5.jpg"
     }
   ]
 }

@@ -41,7 +41,7 @@
         }
       ],
       "flavor": "崩れた門の前に、今も一人の衛兵が立っている。",
-      "image": "images/AD2-001.svg"
+      "image": "images/AD2-001.jpg"
     },
     {
       "id": "AD2-002",
@@ -61,7 +61,7 @@
       ],
       "rarity": "common",
       "flavor": "祈りは鎖となり、千年の眠りを守る。",
-      "image": "images/AD2-002.svg"
+      "image": "images/AD2-002.jpg"
     },
     {
       "id": "AD2-003",
@@ -80,7 +80,7 @@
         "vigilance"
       ],
       "rarity": "common",
-      "image": "images/AD2-003.svg"
+      "image": "images/AD2-003.jpg"
     },
     {
       "id": "AD2-004",
@@ -128,7 +128,7 @@
           ]
         }
       ],
-      "image": "images/AD2-004.svg"
+      "image": "images/AD2-004.jpg"
     },
     {
       "id": "AD2-005",
@@ -155,7 +155,7 @@
         }
       ],
       "text": "パワーが4以上のクリーチャー1体を対象とする。それを追放する。",
-      "image": "images/AD2-005.svg"
+      "image": "images/AD2-005.jpg"
     },
     {
       "id": "AD2-006",
@@ -193,7 +193,7 @@
           ]
         }
       ],
-      "image": "images/AD2-006.svg"
+      "image": "images/AD2-006.jpg"
     },
     {
       "id": "AD2-007",
@@ -216,7 +216,7 @@
         }
       ],
       "flavor": "「盾を掲げよ。遺跡は我らの背にある。」",
-      "image": "images/AD2-007.svg"
+      "image": "images/AD2-007.jpg"
     },
     {
       "id": "AD2-008",
@@ -243,7 +243,7 @@
           }
         }
       ],
-      "image": "images/AD2-008.svg"
+      "image": "images/AD2-008.jpg"
     },
     {
       "id": "AD2-009",
@@ -288,7 +288,7 @@
         }
       ],
       "flavor": "遺物が一つ目覚めるたび、彼女の軍勢は一人増える。",
-      "image": "images/AD2-009.svg"
+      "image": "images/AD2-009.jpg"
     },
     {
       "id": "AD2-010",
@@ -323,7 +323,7 @@
           ]
         }
       ],
-      "image": "images/AD2-010.svg"
+      "image": "images/AD2-010.jpg"
     },
     {
       "id": "AD2-011",
@@ -352,7 +352,7 @@
         }
       ],
       "flavor": "崩れた碑文の一文字ごとに、未来が一つ見える。",
-      "image": "images/AD2-011.svg"
+      "image": "images/AD2-011.jpg"
     },
     {
       "id": "AD2-012",
@@ -377,7 +377,7 @@
           ]
         }
       ],
-      "image": "images/AD2-012.svg"
+      "image": "images/AD2-012.jpg"
     },
     {
       "id": "AD2-013",
@@ -396,7 +396,7 @@
         "flying"
       ],
       "rarity": "common",
-      "image": "images/AD2-013.svg"
+      "image": "images/AD2-013.jpg"
     },
     {
       "id": "AD2-014",
@@ -417,7 +417,7 @@
           ]
         }
       ],
-      "image": "images/AD2-014.svg"
+      "image": "images/AD2-014.jpg"
     },
     {
       "id": "AD2-015",
@@ -438,7 +438,7 @@
           ]
         }
       ],
-      "image": "images/AD2-015.svg"
+      "image": "images/AD2-015.jpg"
     },
     {
       "id": "AD2-016",
@@ -467,7 +467,7 @@
           ]
         }
       ],
-      "image": "images/AD2-016.svg"
+      "image": "images/AD2-016.jpg"
     },
     {
       "id": "AD2-017",
@@ -492,7 +492,7 @@
           ]
         }
       ],
-      "image": "images/AD2-017.svg"
+      "image": "images/AD2-017.jpg"
     },
     {
       "id": "AD2-018",
@@ -523,7 +523,7 @@
           ]
         }
       ],
-      "image": "images/AD2-018.svg"
+      "image": "images/AD2-018.jpg"
     },
     {
       "id": "AD2-019",
@@ -557,7 +557,7 @@
         }
       ],
       "flavor": "彼女は遺跡に訪れる者すべての行く末を知っている。",
-      "image": "images/AD2-019.svg"
+      "image": "images/AD2-019.jpg"
     },
     {
       "id": "AD2-020",
@@ -592,7 +592,7 @@
         }
       ],
       "flavor": "巨神の瞳が開いたとき、遺跡は再び呼吸を始めた。",
-      "image": "images/AD2-020.svg"
+      "image": "images/AD2-020.jpg"
     },
     {
       "id": "AD2-021",
@@ -640,7 +640,7 @@
         }
       ],
       "flavor": "死してなお、握りしめた遺物を手放さない。",
-      "image": "images/AD2-021.svg"
+      "image": "images/AD2-021.jpg"
     },
     {
       "id": "AD2-022",
@@ -663,7 +663,7 @@
           ]
         }
       ],
-      "image": "images/AD2-022.svg"
+      "image": "images/AD2-022.jpg"
     },
     {
       "id": "AD2-023",
@@ -682,7 +682,7 @@
         "lifelink"
       ],
       "rarity": "common",
-      "image": "images/AD2-023.svg"
+      "image": "images/AD2-023.jpg"
     },
     {
       "id": "AD2-024",
@@ -708,7 +708,7 @@
           ]
         }
       ],
-      "image": "images/AD2-024.svg"
+      "image": "images/AD2-024.jpg"
     },
     {
       "id": "AD2-025",
@@ -736,7 +736,7 @@
           ]
         }
       ],
-      "image": "images/AD2-025.svg"
+      "image": "images/AD2-025.jpg"
     },
     {
       "id": "AD2-026",
@@ -769,7 +769,7 @@
           ]
         }
       ],
-      "image": "images/AD2-026.svg"
+      "image": "images/AD2-026.jpg"
     },
     {
       "id": "AD2-027",
@@ -792,7 +792,7 @@
           ]
         }
       ],
-      "image": "images/AD2-027.svg"
+      "image": "images/AD2-027.jpg"
     },
     {
       "id": "AD2-028",
@@ -819,7 +819,7 @@
         }
       ],
       "flavor": "頁をめくるたび、命が一滴ずつ吸われていく。",
-      "image": "images/AD2-028.svg"
+      "image": "images/AD2-028.jpg"
     },
     {
       "id": "AD2-029",
@@ -853,7 +853,7 @@
           ]
         }
       ],
-      "image": "images/AD2-029.svg"
+      "image": "images/AD2-029.jpg"
     },
     {
       "id": "AD2-030",
@@ -895,7 +895,7 @@
       ],
       "text": "威迫\nこれが戦場に出たとき、あなたの墓地にあるマナ総量4以下のクリーチャー・カード1枚を対象とする。それを戦場に戻す。",
       "flavor": "王の帰還に、墓所の兵がひとり、またひとりと続いた。",
-      "image": "images/AD2-030.svg"
+      "image": "images/AD2-030.jpg"
     },
     {
       "id": "AD2-031",
@@ -932,7 +932,7 @@
           ]
         }
       ],
-      "image": "images/AD2-031.svg"
+      "image": "images/AD2-031.jpg"
     },
     {
       "id": "AD2-032",
@@ -965,7 +965,7 @@
           ]
         }
       ],
-      "image": "images/AD2-032.svg"
+      "image": "images/AD2-032.jpg"
     },
     {
       "id": "AD2-033",
@@ -984,7 +984,7 @@
         "menace"
       ],
       "rarity": "common",
-      "image": "images/AD2-033.svg"
+      "image": "images/AD2-033.jpg"
     },
     {
       "id": "AD2-034",
@@ -1006,7 +1006,7 @@
           ]
         }
       ],
-      "image": "images/AD2-034.svg"
+      "image": "images/AD2-034.jpg"
     },
     {
       "id": "AD2-035",
@@ -1036,7 +1036,7 @@
           ]
         }
       ],
-      "image": "images/AD2-035.svg"
+      "image": "images/AD2-035.jpg"
     },
     {
       "id": "AD2-036",
@@ -1059,7 +1059,7 @@
           ]
         }
       ],
-      "image": "images/AD2-036.svg"
+      "image": "images/AD2-036.jpg"
     },
     {
       "id": "AD2-037",
@@ -1090,7 +1090,7 @@
           ]
         }
       ],
-      "image": "images/AD2-037.svg"
+      "image": "images/AD2-037.jpg"
     },
     {
       "id": "AD2-038",
@@ -1116,7 +1116,7 @@
           ]
         }
       ],
-      "image": "images/AD2-038.svg"
+      "image": "images/AD2-038.jpg"
     },
     {
       "id": "AD2-039",
@@ -1147,7 +1147,7 @@
           ]
         }
       ],
-      "image": "images/AD2-039.svg"
+      "image": "images/AD2-039.jpg"
     },
     {
       "id": "AD2-040",
@@ -1182,7 +1182,7 @@
         }
       ],
       "flavor": "千年分の怒りが、一息で吐き出された。",
-      "image": "images/AD2-040.svg"
+      "image": "images/AD2-040.jpg"
     },
     {
       "id": "AD2-041",
@@ -1209,7 +1209,7 @@
           ]
         }
       ],
-      "image": "images/AD2-041.svg"
+      "image": "images/AD2-041.jpg"
     },
     {
       "id": "AD2-042",
@@ -1235,7 +1235,7 @@
           ]
         }
       ],
-      "image": "images/AD2-042.svg"
+      "image": "images/AD2-042.jpg"
     },
     {
       "id": "AD2-043",
@@ -1253,7 +1253,7 @@
         "trample"
       ],
       "rarity": "common",
-      "image": "images/AD2-043.svg"
+      "image": "images/AD2-043.jpg"
     },
     {
       "id": "AD2-044",
@@ -1282,7 +1282,7 @@
           ]
         }
       ],
-      "image": "images/AD2-044.svg"
+      "image": "images/AD2-044.jpg"
     },
     {
       "id": "AD2-045",
@@ -1320,7 +1320,7 @@
           ]
         }
       ],
-      "image": "images/AD2-045.svg"
+      "image": "images/AD2-045.jpg"
     },
     {
       "id": "AD2-046",
@@ -1345,7 +1345,7 @@
           ]
         }
       ],
-      "image": "images/AD2-046.svg"
+      "image": "images/AD2-046.jpg"
     },
     {
       "id": "AD2-047",
@@ -1363,7 +1363,7 @@
         "reach"
       ],
       "rarity": "uncommon",
-      "image": "images/AD2-047.svg"
+      "image": "images/AD2-047.jpg"
     },
     {
       "id": "AD2-048",
@@ -1391,7 +1391,7 @@
           ]
         }
       ],
-      "image": "images/AD2-048.svg"
+      "image": "images/AD2-048.jpg"
     },
     {
       "id": "AD2-049",
@@ -1424,7 +1424,7 @@
         }
       ],
       "flavor": "石の聖堂は、いまや一本の大樹の幹の中にある。",
-      "image": "images/AD2-049.svg"
+      "image": "images/AD2-049.jpg"
     },
     {
       "id": "AD2-050",
@@ -1463,7 +1463,7 @@
         }
       ],
       "flavor": "背負った塔は、かつて王都と呼ばれていた。",
-      "image": "images/AD2-050.svg"
+      "image": "images/AD2-050.jpg"
     },
     {
       "id": "AD2-051",
@@ -1482,7 +1482,7 @@
         "defender"
       ],
       "rarity": "common",
-      "image": "images/AD2-051.svg"
+      "image": "images/AD2-051.jpg"
     },
     {
       "id": "AD2-052",
@@ -1499,7 +1499,7 @@
       "toughness": 4,
       "rarity": "common",
       "flavor": "命令を与えた者が滅びても、命令だけは残った。",
-      "image": "images/AD2-052.svg"
+      "image": "images/AD2-052.jpg"
     },
     {
       "id": "AD2-053",
@@ -1530,7 +1530,7 @@
           ]
         }
       ],
-      "image": "images/AD2-053.svg"
+      "image": "images/AD2-053.jpg"
     },
     {
       "id": "AD2-054",
@@ -1551,7 +1551,7 @@
         "deathtouch"
       ],
       "rarity": "uncommon",
-      "image": "images/AD2-054.svg"
+      "image": "images/AD2-054.jpg"
     },
     {
       "id": "AD2-055",
@@ -1574,7 +1574,7 @@
         }
       ],
       "flavor": "この鍵が回るとき、何かが封じられ、何かが解き放たれる。",
-      "image": "images/AD2-055.svg"
+      "image": "images/AD2-055.jpg"
     },
     {
       "id": "AD2-056",
@@ -1640,7 +1640,7 @@
           ]
         }
       ],
-      "image": "images/AD2-056.svg"
+      "image": "images/AD2-056.jpg"
     },
     {
       "id": "AD2-057",
@@ -1669,7 +1669,7 @@
         }
       ],
       "text": "これが戦場に出たとき、これをタップする。\n{T}：{W}か{U}を加える。",
-      "image": "images/AD2-057.svg"
+      "image": "images/AD2-057.jpg"
     },
     {
       "id": "AD2-058",
@@ -1698,7 +1698,7 @@
         }
       ],
       "text": "これが戦場に出たとき、これをタップする。\n{T}：{U}か{B}を加える。",
-      "image": "images/AD2-058.svg"
+      "image": "images/AD2-058.jpg"
     },
     {
       "id": "AD2-059",
@@ -1727,7 +1727,7 @@
         }
       ],
       "text": "これが戦場に出たとき、これをタップする。\n{T}：{B}か{R}を加える。",
-      "image": "images/AD2-059.svg"
+      "image": "images/AD2-059.jpg"
     },
     {
       "id": "AD2-060",
@@ -1756,7 +1756,7 @@
         }
       ],
       "text": "これが戦場に出たとき、これをタップする。\n{T}：{R}か{G}を加える。",
-      "image": "images/AD2-060.svg"
+      "image": "images/AD2-060.jpg"
     },
     {
       "id": "AD2-061",
@@ -1785,7 +1785,7 @@
         }
       ],
       "text": "これが戦場に出たとき、これをタップする。\n{T}：{G}か{W}を加える。",
-      "image": "images/AD2-061.svg"
+      "image": "images/AD2-061.jpg"
     }
   ]
 }
