@@ -44,7 +44,9 @@ main { height: calc(100vh - 46px); overflow: auto; }
   background: var(--frame, var(--C)); padding: calc(var(--w) / 28); display: flex; flex-direction: column; color: #1a1a1a; box-shadow: 0 2px 6px #0008; cursor: default; user-select: none; transition: transform .12s, box-shadow .12s; }
 .card .inner { flex: 1; background: #f4f1e8; border-radius: calc(var(--w) / 30); display: flex; flex-direction: column; overflow: hidden; }
 .card .c-head { display: flex; justify-content: space-between; align-items: center; padding: .25em .35em; font-weight: 700; background: #ffffffaa; gap: .2em; }
-.card .c-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .95em; }
+.card .c-name { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; font-size: .95em; }
+.card .c-name > span { display: inline-block; transform-origin: left center; }
+.card .c-cost { flex: none; white-space: nowrap; display: inline-flex; align-items: center; }
 .card .c-art { height: 42%; background: linear-gradient(135deg, #888, #444); overflow: hidden; flex: none; }
 .card .c-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .card .c-type { font-size: .78em; padding: .2em .35em; background: #ffffffaa; border-top: 1px solid #0002; border-bottom: 1px solid #0002; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

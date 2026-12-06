@@ -122,7 +122,7 @@ function cardEl(c, { w, small, cls = '', onclick, oncontextmenu, preview = true 
   const inner = h('div', { class: 'inner' });
   if (full) inner.append(h('img', { class: 'c-full', src: c.image, onerror: (e) => e.target.remove() }));
   inner.append(
-    h('div', { class: 'c-head' }, h('span', { class: 'c-name' }, c.name), h('span', { html: manaHtml(c.cost) })),
+    h('div', { class: 'c-head' }, h('span', { class: 'c-name' }, h('span', {}, c.name)), h('span', { class: 'c-cost', html: manaHtml(c.cost) })),
     h('div', { class: 'c-art' }, c.image ? h('img', { src: c.image, loading: 'lazy', onerror: (e) => e.target.remove() }) : null),
     h('div', { class: 'c-type' }, c.typeLine || ''),
     h('div', { class: 'c-text', html: manaHtml(esc(c.text)) + (c.flavor && !small ? `<div style="font-style:italic;opacity:.7;margin-top:.3em">${esc(c.flavor)}</div>` : '') }),
@@ -718,6 +718,27 @@ function renderGame() {
     if (modal.querySelector('.result') || modal.textContent.includes('初期手札') || modal.textContent.includes('マリガン') || modal.textContent.includes('占術')) modal.classList.add('hidden');
   }
 }
+
+// ---------- カード名の横幅調整 ----------
+// マナ・コストを優先して1行に表示し、名前が入り切らない場合は文字の横幅を縮めて収める
+function fitCardNames(root = document) {
+  for (const box of root.querySelectorAll('.card .c-name')) {
+    const inner = box.firstElementChild;
+    if (!inner) continue;
+    const avail = box.clientWidth;
+    if (!avail) continue; // 非表示中は測れないので、表示されたときに再調整する
+    inner.style.transform = '';
+    const need = inner.offsetWidth;
+    inner.style.transform = need > avail ? `scaleX(${Math.max(avail / need, 0.4).toFixed(3)})` : '';
+  }
+}
+let fitPending = false;
+new MutationObserver(() => {
+  if (fitPending) return;
+  fitPending = true;
+  requestAnimationFrame(() => { fitPending = false; fitCardNames(); });
+}).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+window.addEventListener('resize', () => fitCardNames());
 
 // ---------- 起動 ----------
 (async function init() {
