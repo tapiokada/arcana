@@ -7,7 +7,7 @@ const path = require('path');
 const { exec } = require('child_process');
 const { WebSocketServer } = require('ws');
 const { CardStore } = require('./lib/cardstore');
-const { Profile, PRICES, PACK_PRICE, SELL_RATE } = require('./lib/profile');
+const { Profile, PRICES, PACK_PRICE, PACK_SIZE, SELL_RATE } = require('./lib/profile');
 const { Session } = require('./lib/session');
 const { DECK_RULES } = require('./lib/decks');
 const { typeLine } = require('../engine/cards');
@@ -57,7 +57,7 @@ async function api(req, res, url) {
   if (p === '/api/profile' && M === 'GET') return sendJson(res, 200, { profile: profile.public(), rules: DECK_RULES, prices: PRICES, packPrice: PACK_PRICE, sellRate: SELL_RATE, status: session.status() });
   if (p === '/api/profile' && M === 'POST') { profile.update(await readBody(req)); return sendJson(res, 200, { ok: true, profile: profile.public() }); }
   if (p === '/api/cards' && M === 'GET') return sendJson(res, 200, { cards: cardList() });
-  if (p === '/api/sets' && M === 'GET') return sendJson(res, 200, { sets: store.sets.map(({ dir, ...s }) => s), loadErrors: store.loadErrors });
+  if (p === '/api/sets' && M === 'GET') return sendJson(res, 200, { sets: store.sets.map(({ dir, ...s }) => ({ ...s, packable: Object.values(store.defs).filter((d) => d.set === s.code && d.rarity !== 'basic' && d.rarity !== 'token').length >= PACK_SIZE })), loadErrors: store.loadErrors });
   if (p === '/api/import' && M === 'POST') {
     const b = await readBody(req);
     let r;

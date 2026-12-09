@@ -340,7 +340,7 @@ function renderShop() {
   el.append(h('h2', {}, '③ カード入手・売却'), h('div', { class: 'tabs' }, tab('pack', 'ブースターパック'), tab('buy', 'シングル購入'), tab('sell', '売却')));
   const refresh = async () => { await Promise.all([loadProfile(), loadCards()]); renderWho(); renderShop(); };
   if (S.shopTab === 'pack') {
-    for (const s of S.sets) {
+    for (const s of S.sets.filter((x) => x.packable !== false)) {
       el.append(h('div', { class: 'panel pack', style: 'margin-bottom:12px' },
         h('div', { class: 'pack-art' }, s.code),
         h('div', { style: 'flex:1' }, h('b', {}, s.name), h('div', { class: 'muted' }, `${s.cardCount}種類 / 1パック8枚（コモン5・アンコモン2・レア以上1）`), s.description ? h('div', { class: 'muted', style: 'font-size:12px' }, s.description) : null),
@@ -457,13 +457,17 @@ function renderGame() {
   const dec = v.decision && v.decision.kind !== 'waiting' ? v.decision : null;
 
   // 現在の「対象選択」状態
-  const targeting = ui.pending ? ui.pending : dec && dec.kind === 'targets' ? { kind: 'trigger', slots: dec.slots, chosen: ui.chosen || [] } : null;
+  const targeting = ui.pending ? ui.pending
+    : dec && dec.kind === 'targets' ? { kind: 'trigger', slots: dec.slots, chosen: ui.chosen || [] }
+    : dec && dec.kind === 'choosePermanent' ? { kind: 'choosePerm', slots: [{ spec: 'permanent', label: 'コントロールを渡すパーマネント', options: dec.options }], chosen: [] }
+    : null;
   const curSlot = targeting ? targeting.slots[targeting.chosen.length] : null;
   const isTarget = (id) => curSlot && curSlot.options.includes(id);
   const pickTarget = (id) => {
     targeting.chosen.push(id);
     if (targeting.chosen.length >= targeting.slots.length) {
-      if (targeting.kind === 'trigger') act({ type: 'chooseTargets', targets: targeting.chosen });
+      if (targeting.kind === 'choosePerm') act({ type: 'choosePermanent', id: targeting.chosen[0] });
+      else if (targeting.kind === 'trigger') act({ type: 'chooseTargets', targets: targeting.chosen });
       else act({ ...targeting.action, targets: targeting.chosen });
       S.ui = {};
     } else if (targeting.kind === 'trigger') ui.chosen = targeting.chosen;
@@ -586,7 +590,9 @@ function renderGame() {
     prompt.append(v.winner === 'draw' ? '引き分け' : v.winner === me ? '勝利しました！' : '敗北しました');
   } else if (targeting) {
     const i = targeting.chosen.length;
-    prompt.append(h('div', {}, `🎯 対象を選んでください（${i + 1}/${targeting.slots.length}）: `, h('b', {}, specJa(curSlot.spec))));
+    prompt.append(targeting.kind === 'choosePerm'
+      ? h('div', {}, `👑 ${dec.name}：相手にコントロールを渡すものを1つ選んでください（マナ総量が最も大きいもの）`)
+      : h('div', {}, `🎯 対象を選んでください（${i + 1}/${targeting.slots.length}）: `, h('b', {}, curSlot.label || specJa(curSlot.spec))));
     const names = (id) => (id[0] === 'p' ? v.players[+id.slice(1)].name : (v.battlefield.find((c) => c.id === id) || v.stack.map((s) => s.card).find((c) => c && c.id === id) || v.players.flatMap((p) => p.graveyard).find((c) => c.id === id) || { name: id }).name);
     prompt.append(h('div', { class: 'chips' }, curSlot.options.map((id) => h('button', { onclick: () => pickTarget(id) }, names(id)))));
     if (targeting.kind === 'action') buttons.append(h('button', { onclick: () => { S.ui = {}; renderGame(); } }, 'キャンセル'));
@@ -617,7 +623,7 @@ function renderGame() {
       default: break;
     }
   } else if (v.decision && v.decision.kind === 'waiting') {
-    prompt.append(h('span', { class: 'muted' }, { mulligan: '相手がマリガンを検討中…', attackers: '相手が攻撃を選んでいます…', blockers: '相手がブロックを選んでいます…', targets: '相手が対象を選んでいます…', scry: '相手が占術を行っています…', discard: '相手がカードを捨てています…', bottom: '相手がカードを選んでいます…' }[v.decision.for] || '相手の選択を待っています…'));
+    prompt.append(h('span', { class: 'muted' }, { mulligan: '相手がマリガンを検討中…', attackers: '相手が攻撃を選んでいます…', blockers: '相手がブロックを選んでいます…', targets: '相手が対象を選んでいます…', scry: '相手が占術を行っています…', choosePermanent: '相手がコントロールを渡すものを選んでいます…', discard: '相手がカードを捨てています…', bottom: '相手がカードを選んでいます…' }[v.decision.for] || '相手の選択を待っています…'));
   } else if (v.priority === me) {
     if (v.stack.length) {
       const top = v.stack[v.stack.length - 1];

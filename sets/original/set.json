@@ -1,0 +1,33 @@
+{
+  "format": "arcana-set/1",
+  "set": {
+    "code": "ORG",
+    "name": "オリジナル・プロモ",
+    "version": "1.0.0",
+    "author": "プレイヤー作成",
+    "description": "プレイヤーが外部で作成したオリジナルカードを収録するセット。",
+    "grant": 1
+  },
+  "cards": [
+    {
+      "id": "ORG-001",
+      "name": "ジャイアニズム",
+      "cost": "{B}{B}{U}{R}",
+      "types": ["Sorcery"],
+      "supertypes": ["Legendary"],
+      "rarity": "mythic",
+      "abilities": [
+        {
+          "type": "spell",
+          "effects": [
+            { "action": "gain_control", "subject": "each_opponent", "choose": { "kind": "artifact_or_creature", "highestManaValue": true } }
+          ]
+        }
+      ],
+      "text": "（伝説のソーサリーは、あなたが伝説のクリーチャーをコントロールしているときにのみ唱えられる。）\n各対戦相手はそれぞれ、自分がコントロールしているアーティファクト1つかクリーチャー1体のうち、最もマナ総量が大きいものを1つ選ぶ。あなたはそれらのコントロールを得る。",
+      "flavor": "『気に入った。なら、もうオレのものだ。』",
+      "image": "images/ORG-001.jpg",
+      "imageType": "full"
+    }
+  ]
+}

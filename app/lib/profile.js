@@ -9,6 +9,7 @@ const PRICES = { common: 20, uncommon: 60, rare: 200, mythic: 500, basic: 0 };
 const SELL_RATE = 0.4;
 const PACK_PRICE = 150;
 const PACK_SLOTS = { common: 5, uncommon: 2, rare: 1 };
+const PACK_SIZE = Object.values(PACK_SLOTS).reduce((a, b) => a + b, 0);
 const REWARDS = { online: { win: 100, loss: 30 }, ai: { win: 50, loss: 10 } };
 
 class Profile {
@@ -34,6 +35,14 @@ class Profile {
   /** set.starter=true のセットは初回に配布し、スターターデッキを作る */
   grantStarters() {
     for (const s of this.store.sets) {
+      // set.grant: 数値 N を指定すると、基本土地以外の各カードを N 枚ずつ配布（デッキは作らない）
+      if (s.grant && !s.starter && !this.data.starterGranted.includes(s.code)) {
+        for (const d of Object.values(this.store.defs).filter((x) => x.set === s.code && !isBasic(x))) {
+          this.data.collection[d.id] = (this.data.collection[d.id] || 0) + Math.max(0, Math.floor(s.grant));
+        }
+        this.data.starterGranted.push(s.code);
+        continue;
+      }
       if (!s.starter || this.data.starterGranted.includes(s.code)) continue;
       const defs = Object.values(this.store.defs).filter((d) => d.set === s.code);
       for (const d of defs) {
@@ -103,7 +112,7 @@ class Profile {
 
   buyPack(setCode) {
     const defs = Object.values(this.store.defs).filter((d) => d.set === setCode && d.rarity !== 'basic' && d.rarity !== 'token');
-    if (!defs.length) return { ok: false, error: 'このセットのパックは販売されていません' };
+    if (defs.length < PACK_SIZE) return { ok: false, error: 'このセットはカードが少ないためパック販売はありません（シングル購入をご利用ください）' };
     if (this.data.gold < PACK_PRICE) return { ok: false, error: 'ゴールドが足りません' };
     const pick = (r) => { const l = defs.filter((d) => d.rarity === r); return l.length ? l[Math.floor(Math.random() * l.length)] : null; };
     const got = [];
@@ -153,4 +162,4 @@ class Profile {
   }
 }
 
-module.exports = { Profile, PRICES, PACK_PRICE, PACK_SLOTS, SELL_RATE, REWARDS };
+module.exports = { Profile, PRICES, PACK_PRICE, PACK_SLOTS, PACK_SIZE, SELL_RATE, REWARDS };

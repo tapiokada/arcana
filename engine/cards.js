@@ -18,12 +18,12 @@ const KEYWORD_JA = {
 };
 const ACTIONS = [
   'damage', 'draw', 'gain_life', 'lose_life', 'destroy', 'exile', 'bounce', 'tap', 'untap', 'pump',
-  'counters', 'token', 'counter', 'discard', 'mill', 'add_mana', 'return_from_graveyard', 'attach', 'sacrifice', 'scry',
+  'counters', 'token', 'counter', 'discard', 'mill', 'add_mana', 'return_from_graveyard', 'attach', 'sacrifice', 'scry', 'gain_control',
 ];
 const TARGET_KINDS = [
   'any', 'player', 'opponent', 'creature', 'creature_you_control', 'creature_opponent_controls',
   'permanent', 'nonland_permanent', 'noncreature_permanent', 'artifact', 'enchantment', 'land',
-  'artifact_or_enchantment', 'spell', 'creature_spell', 'noncreature_spell',
+  'artifact_or_enchantment', 'artifact_or_creature', 'spell', 'creature_spell', 'noncreature_spell',
   'creature_card_in_your_graveyard', 'card_in_your_graveyard',
 ];
 const SUBJECTS = [
@@ -112,7 +112,7 @@ function describeTarget(t) {
     nonland_permanent: '土地でないパーマネント1つを対象とする', artifact: 'アーティファクト1つを対象とする',
     enchantment: 'エンチャント1つを対象とする', land: '土地1つを対象とする', spell: '呪文1つを対象とする',
     creature_spell: 'クリーチャー呪文1つを対象とする', noncreature_spell: 'クリーチャーでない呪文1つを対象とする',
-    noncreature_permanent: 'クリーチャーでないパーマネント1つを対象とする', artifact_or_enchantment: 'アーティファクト1つかエンチャント1つを対象とする',
+    noncreature_permanent: 'クリーチャーでないパーマネント1つを対象とする', artifact_or_creature: 'アーティファクト1つかクリーチャー1体を対象とする', artifact_or_enchantment: 'アーティファクト1つかエンチャント1つを対象とする',
     card_in_your_graveyard: 'あなたの墓地のカード1枚を対象とする',
     creature_card_in_your_graveyard: 'あなたの墓地のクリーチャー・カード1枚を対象とする',
   };
@@ -162,6 +162,11 @@ function describeEffectBody(e) {
     case 'attach': return '対象のクリーチャーにつける';
     case 'sacrifice': return 'これを生け贄に捧げる';
     case 'scry': return `占術${n}を行う`;
+    case 'gain_control': {
+      if (!e.choose) return `${who}のコントロールを得る`;
+      const kindJa = { artifact_or_creature: 'アーティファクトかクリーチャー', creature: 'クリーチャー', artifact: 'アーティファクト', permanent: 'パーマネント', nonland_permanent: '土地でないパーマネント' }[e.choose.kind] || e.choose.kind;
+      return `${who || '各対戦相手'}はそれぞれ、自分がコントロールしている${kindJa}${e.choose.highestManaValue ? 'のうちマナ総量が最も大きいもの' : ''}を1つ選ぶ。あなたはそれらのコントロールを得る`;
+    }
     default: return e.action;
   }
 }
@@ -235,6 +240,12 @@ function validateSet(json, fileExists = () => true) {
         if (!/^\$\d+$/.test(k) && !TARGET_KINDS.includes(k)) errors.push(`${w}: 未対応の target "${k}"`);
       }
       if (e.subject !== undefined && !SUBJECTS.includes(e.subject)) errors.push(`${w}: 未対応の subject "${e.subject}"`);
+      if (e.choose !== undefined) {
+        if (e.action !== 'gain_control') errors.push(`${w}: choose は gain_control でのみ使えます`);
+        else if (typeof e.choose !== 'object' || !TARGET_KINDS.includes(e.choose.kind)) errors.push(`${w}: choose.kind が不正です`);
+        if (e.target !== undefined) errors.push(`${w}: choose と target は同時に指定できません`);
+      }
+      if (e.action === 'gain_control' && e.choose === undefined && e.target === undefined) errors.push(`${w}: gain_control には target か choose が必要です`);
       if (e.action === 'token') {
         if (!e.token) errors.push(`${w}: token には token の定義が必要です`);
         else {

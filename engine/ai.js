@@ -155,6 +155,7 @@ function chooseAction(game, p) {
       case 'bottom': return { type: 'bottom', cardIds: sortForBottom(game, p, pl.hand).slice(0, d.n) };
       case 'discard': return { type: 'discard', cardIds: sortForBottom(game, p, pl.hand).slice(0, d.n) };
       case 'scry': return { type: 'scry', bottom: chooseScryBottom(game, p, d.cards) };
+      case 'choosePermanent': return { type: 'choosePermanent', id: d.options.slice().sort((a, b) => value(game, a) - value(game, b))[0] };
       case 'attackers': return { type: 'declareAttackers', attackers: chooseAttackers(game, p, d.options) };
       case 'blockers': return { type: 'declareBlockers', blocks: chooseBlocks(game, p) };
       case 'targets': {
@@ -192,7 +193,10 @@ function chooseAction(game, p) {
   const myTurn = game.active === p;
   const main = myTurn && (game.step === 'main1' || game.step === 'main2');
   if (main) {
-    const nonCounter = casts.filter((x) => !x.def.spellEffects.some((e) => e.action === 'counter'));
+    // コントロール奪取（choose）は相手に奪えるものがあるときだけ使う
+    const opp = game.opp(p);
+    const useless = (x) => x.def.spellEffects.some((e) => e.action === 'gain_control' && e.choose && !game.controlChoiceOptions(e.choose, opp).length);
+    const nonCounter = casts.filter((x) => !x.def.spellEffects.some((e) => e.action === 'counter') && !useless(x));
     nonCounter.sort((x, y) => (y.def.types.includes('Creature') - x.def.types.includes('Creature')) || y.def.mv - x.def.mv);
     const pick = nonCounter[0];
     if (pick) return { type: 'cast', cardId: pick.a.cardId, targets: pick.targets };

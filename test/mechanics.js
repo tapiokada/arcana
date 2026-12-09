@@ -3,9 +3,10 @@ const assert = require('assert');
 const { normalizeDef } = require('../engine/cards');
 const { Game } = require('../engine/game');
 const set = require('../sets/ruins/set.json');
+const org = require('../sets/original/set.json');
 const starter = require('../sets/starter/set.json');
 const defs = {};
-for (const c of [...starter.cards, ...set.cards]) defs[c.id] = normalizeDef(c);
+for (const c of [...starter.cards, ...set.cards, ...org.cards]) defs[c.id] = normalizeDef(c);
 const byName = (n) => Object.values(defs).find((d) => d.name === n).id;
 const results = [];
 function test(name, fn) {
@@ -107,6 +108,43 @@ test('終わらない強制ループは引き分けになる', () => {
   assert.strictEqual(g.winner, 'draw');
   delete defs.LOOP;
   void ids;
+});
+
+const bbur = ['沼', '沼', '島', '山'];
+test('伝説のソーサリー: 伝説のクリーチャーがいないと唱えられない', () => {
+  const { g, ids } = setup({ hand: ['ジャイアニズム'], bf0: bbur, bf1: ['樫の森の熊'] });
+  assert.ok(!g.legalActions(0).some((a) => a.cardId === ids.hand[0]), '唱えられないはず');
+  const r = setup({ hand: ['ジャイアニズム'], bf0: [...bbur, '時の賢者オルド'], bf1: ['樫の森の熊'] });
+  assert.ok(r.g.legalActions(0).some((a) => a.cardId === r.ids.hand[0]), '伝説のクリーチャーがいれば唱えられる');
+});
+
+test('ジャイアニズム: 相手のマナ総量が最大のアーティファクト/クリーチャーを奪う', () => {
+  const { g, ids } = setup({ hand: ['ジャイアニズム'], bf0: [...bbur, '時の賢者オルド'], bf1: ['樫の森の熊', '遺跡のゴーレム', '森'] });
+  assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[0] }).ok);
+  resolve(g);
+  const golem = ids.bf1[1];
+  assert.strictEqual(g.cards[golem].controller, 0, 'マナ総量4のゴーレムを奪う');
+  assert.strictEqual(g.cards[ids.bf1[0]].controller, 1, '熊は相手のまま');
+  assert.ok(g.cards[golem].sick, '奪ったターンは召喚酔い');
+});
+
+test('ジャイアニズム: 最大が同点なら相手が選ぶ', () => {
+  const { g, ids } = setup({ hand: ['ジャイアニズム'], bf0: [...bbur, '時の賢者オルド'], bf1: ['樫の森の熊', '暁の天馬'] });
+  assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[0] }).ok);
+  resolve(g);
+  assert.strictEqual(g.decision && g.decision.kind, 'choosePermanent');
+  assert.strictEqual(g.decision.player, 1);
+  assert.deepStrictEqual(g.decision.options.sort(), ids.bf1.slice().sort());
+  assert.ok(g.act(1, { type: 'choosePermanent', id: ids.bf1[1] }).ok);
+  assert.strictEqual(g.cards[ids.bf1[1]].controller, 0);
+});
+
+test('ジャイアニズム: 相手が何も持っていなければ何も起きない', () => {
+  const { g, ids } = setup({ hand: ['ジャイアニズム'], bf0: [...bbur, '時の賢者オルド'], bf1: ['森'] });
+  assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[0] }).ok);
+  resolve(g);
+  assert.ok(!g.decision || g.decision.kind !== 'choosePermanent', '選択は発生しない');
+  assert.ok(g.battlefield.every((id) => g.name(id) !== '森' || g.cards[id].controller === 1), '土地は奪わない');
 });
 
 console.log(results.join('\n'));

@@ -273,6 +273,7 @@ class Game {
       case 'enchantment': ok = t.includes('Enchantment'); break;
       case 'land': ok = t.includes('Land'); break;
       case 'artifact_or_enchantment': ok = t.includes('Artifact') || t.includes('Enchantment'); break;
+      case 'artifact_or_creature': ok = t.includes('Artifact') || cr; break;
       default: ok = false;
     }
     if (!ok) return false;
@@ -320,6 +321,7 @@ class Game {
       const { slots } = this.spellSlots(d);
       const so = this.slotOptions(slots, p);
       if (so.some((s) => !s.options.length)) continue;
+      if (!this.canCastLegendarySpell(p, d)) continue;
       if (!this.planCost(p, d.manaCost)) continue;
       acts.push({ type: 'cast', cardId: id, slots: so });
     }
@@ -340,6 +342,37 @@ class Game {
       });
     }
     return acts;
+  }
+
+  /** 伝説のソーサリー/インスタントは、伝説のクリーチャーをコントロールしているときだけ唱えられる */
+  canCastLegendarySpell(p, d) {
+    if (d.isPermanent || !d.supertypes.includes('Legendary')) return true;
+    return this.battlefield.some((id) => {
+      const c = this.cards[id];
+      return c.controller === p && this.isCreature(c) && this.def(c).supertypes.includes('Legendary');
+    });
+  }
+
+  /** コントロールの移動。戦場に出たばかりと同じく召喚酔いになる */
+  gainControl(id, p) {
+    const c = this.cards[id];
+    if (!c || c.zone !== 'battlefield' || c.controller === p) return;
+    c.controller = p;
+    c.sick = true;
+    if (this.combat) this.combat.attackers = this.combat.attackers.filter((a) => a.id !== id);
+    this.addLog(`${this.players[p].name} は ${this.name(id)} のコントロールを得た`);
+  }
+
+  /** gain_control の choose 指定: chooser が自分のパーマネントから条件に合うものを選ぶ候補 */
+  controlChoiceOptions(choose, chooser) {
+    const spec = { kind: choose.kind || 'permanent', filter: choose.filter || {} };
+    let ids = this.battlefield.filter((id) => this.cards[id].controller === chooser && this.matchTarget(spec, chooser, id));
+    if (choose.highestManaValue && ids.length) {
+      const mv = (id) => this.def(this.cards[id]).mv;
+      const max = Math.max(...ids.map(mv));
+      ids = ids.filter((id) => mv(id) === max);
+    }
+    return ids;
   }
 
   shouldAutoPass(p) {
@@ -546,6 +579,12 @@ class Game {
         for (const id of ids) this.moveCard(id, 'graveyard');
         this.addLog(`${pl.name} は ${d.n}枚捨てた`);
         this.decision = null;
+        return;
+      }
+      case 'choosePermanent': {
+        if (a.type !== 'choosePermanent' || !d.options.includes(a.id)) return { error: '候補の中から1つ選んでください' };
+        this.decision = null;
+        this.gainControl(a.id, d.to);
         return;
       }
       case 'scry': {
@@ -803,7 +842,7 @@ class Game {
 
   selectSubject(subject, item, action) {
     const p = item.controller;
-    const def = ['draw', 'gain_life', 'lose_life', 'add_mana', 'token', 'discard', 'mill', 'scry'].includes(action) ? 'you' : 'self';
+    const def = action === 'gain_control' ? 'each_opponent' : ['draw', 'gain_life', 'lose_life', 'add_mana', 'token', 'discard', 'mill', 'scry'].includes(action) ? 'you' : 'self';
     const bfCreatures = () => this.battlefield.filter((id) => this.isCreature(this.cards[id]));
     switch (subject || def) {
       case 'you': return ['p' + p];
@@ -892,6 +931,12 @@ class Game {
           break;
         }
         case 'sacrifice': if (c && c.zone === 'battlefield') this.moveCard(t, 'graveyard'); break;
+        case 'gain_control':
+          if (e.choose) {
+            // 対象を取らない: 各プレイヤー（既定は各対戦相手）が自分のパーマネントから選ぶ
+            if (isP(t)) this.pendingDiscards.push({ kind: 'gainControl', player: Number(t.slice(1)), choose: e.choose, to: item.controller, name: item.name });
+          } else if (c) this.gainControl(t, item.controller);
+          break;
         case 'scry': if (isP(t) && P(t).library.length) this.pendingDiscards.push({ kind: 'scry', player: Number(t.slice(1)), n: amt }); break;
         default: break;
       }
@@ -1044,6 +1089,12 @@ class Game {
       if (this.decision) return;
       if (this.pendingDiscards.length) {
         const pd = this.pendingDiscards.shift();
+        if (pd.kind === 'gainControl') {
+          const opts = this.controlChoiceOptions(pd.choose, pd.player);
+          if (opts.length === 1) this.gainControl(opts[0], pd.to);
+          else if (opts.length > 1) { this.decision = { kind: 'choosePermanent', player: pd.player, options: opts, to: pd.to, name: pd.name }; return; }
+          continue;
+        }
         if (pd.kind === 'scry') {
           const lib = this.players[pd.player].library;
           const k = Math.min(pd.n, lib.length);
