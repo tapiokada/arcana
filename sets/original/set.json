@@ -3,7 +3,7 @@
   "set": {
     "code": "ORG",
     "name": "オリジナル・プロモ",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "author": "プレイヤー作成",
     "description": "プレイヤーが外部で作成したオリジナルカードを収録するセット。",
     "grant": 1
@@ -140,6 +140,31 @@
       "flavor": "『欲しいものが、欲しいときに出てくる。』",
       "image": "images/ORG-003.jpg",
       "imageType": "full"
+    },
+    {
+      "id": "ORG-004",
+      "name": "ジャイアン・リサイタル",
+      "cost": "{6}{B}{R}{R}",
+      "types": [
+        "Sorcery"
+      ],
+      "supertypes": [
+        "Legendary"
+      ],
+      "rarity": "mythic",
+      "abilities": [
+        {
+          "type": "spell",
+          "effects": [
+            {
+              "action": "destroy",
+              "subject": "all_permanents"
+            }
+          ]
+        }
+      ],
+      "text": "（伝説のソーサリーは、あなたが伝説のクリーチャーをコントロールしているときにのみ唱えられる。）\nすべてのパーマネントを破壊する。",
+      "flavor": "『オレの歌は、世界を黙らせる。』"
     }
   ]
 }

@@ -207,7 +207,10 @@ function chooseAction(game, p) {
   if (main) {
     // コントロール奪取（choose）は相手に奪えるものがあるときだけ使う
     const opp = game.opp(p);
-    const useless = (x) => x.def.spellEffects.some((e) => e.action === 'gain_control' && e.choose && !game.controlChoiceOptions(e.choose, opp).length);
+    const boardValue = (who, landsToo) => game.battlefield.filter((id) => game.cards[id].controller === who && (landsToo || !game.def(game.cards[id]).isLand)).reduce((s, id) => s + value(game, id) + (game.def(game.cards[id]).isLand ? 2 : 0), 0);
+    const wipe = (e) => e.action === 'destroy' && !e.target && ['all_permanents', 'all_nonland_permanents', 'all_creatures'].includes(e.subject);
+    const useless = (x) => x.def.spellEffects.some((e) => (e.action === 'gain_control' && e.choose && !game.controlChoiceOptions(e.choose, opp).length)
+      || (wipe(e) && boardValue(opp, e.subject === 'all_permanents') <= boardValue(p, e.subject === 'all_permanents') + 6));
     const nonCounter = casts.filter((x) => !x.def.spellEffects.some((e) => e.action === 'counter') && !useless(x));
     nonCounter.sort((x, y) => (y.def.types.includes('Creature') - x.def.types.includes('Creature')) || y.def.mv - x.def.mv);
     const pick = nonCounter[0];

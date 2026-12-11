@@ -223,4 +223,15 @@ test('4次元ポケット: カード1枚を探す効果では「見つからな�
   assert.ok(!g.act(0, { type: 'searchLibrary', id: null }).ok);
 });
 
+test('ジャイアン・リサイタル: 土地も含めすべてのパーマネントを破壊（破壊不能は残る）', () => {
+  const br = ['沼', '山', '山', '山', '山', '山', '山', '山', '山'];
+  const { g, ids } = setup({ hand: ['ジャイアン・リサイタル'], bf0: [...br, '冥府の王ヴァルゴス', '4次元ポケット'], bf1: ['樫の森の熊', '森', '魔力の宝珠'] });
+  // 破壊不能を付けた熊は残る
+  g.cards[ids.bf1[0]].temp.push({ keywords: ['indestructible'] });
+  assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[0] }).ok);
+  resolve(g);
+  assert.deepStrictEqual(g.battlefield.map((id) => g.name(id)), ['樫の森の熊']);
+  assert.ok(g.players[0].graveyard.some((id) => g.name(id) === 'ジャイアン・リサイタル'));
+});
+
 console.log(results.join('\n'));

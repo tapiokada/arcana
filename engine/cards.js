@@ -28,7 +28,7 @@ const TARGET_KINDS = [
 ];
 const SUBJECTS = [
   'you', 'self', 'each_opponent', 'each_player', 'all_creatures', 'creatures_you_control',
-  'other_creatures_you_control', 'creatures_opponents_control', 'attached',
+  'other_creatures_you_control', 'creatures_opponents_control', 'attached', 'all_permanents', 'all_nonland_permanents',
 ];
 const TRIGGERS = [
   'etb', 'dies', 'attacks', 'upkeep', 'end_step', 'creature_etb_you_control', 'landfall',
@@ -140,7 +140,7 @@ function describeEffect(e) {
 function describeEffectBody(e) {
   const n = e.amount ?? 1;
   const selfDefault = !e.target && !e.subject && !['draw', 'gain_life', 'lose_life', 'add_mana', 'token', 'discard', 'mill', 'scry', 'counter', 'return_from_graveyard', 'attach'].includes(e.action);
-  const who = e.target ? '対象' : selfDefault ? 'これ' : { you: 'あなた', each_opponent: '各対戦相手', each_player: '各プレイヤー', self: 'これ', all_creatures: '全てのクリーチャー', creatures_you_control: 'あなたがコントロールする各クリーチャー', other_creatures_you_control: 'あなたがコントロールする他の各クリーチャー', creatures_opponents_control: '対戦相手がコントロールする各クリーチャー', attached: 'つけられているクリーチャー' }[e.subject] || '';
+  const who = e.target ? '対象' : selfDefault ? 'これ' : { you: 'あなた', each_opponent: '各対戦相手', each_player: '各プレイヤー', self: 'これ', all_creatures: '全てのクリーチャー', creatures_you_control: 'あなたがコントロールする各クリーチャー', other_creatures_you_control: 'あなたがコントロールする他の各クリーチャー', creatures_opponents_control: '対戦相手がコントロールする各クリーチャー', attached: 'つけられているクリーチャー', all_permanents: 'すべてのパーマネント', all_nonland_permanents: '土地でないすべてのパーマネント' }[e.subject] || '';
   switch (e.action) {
     case 'damage': return `${who}に${n}点のダメージを与える`;
     case 'draw': return `カードを${n}枚引く`;

@@ -864,6 +864,8 @@ class Game {
       case 'each_opponent': return ['p' + this.opp(p)];
       case 'each_player': return ['p0', 'p1'];
       case 'all_creatures': return bfCreatures();
+      case 'all_permanents': return [...this.battlefield];
+      case 'all_nonland_permanents': return this.battlefield.filter((id) => !this.hasType(this.cards[id], 'Land'));
       case 'creatures_you_control': return bfCreatures().filter((id) => this.cards[id].controller === p);
       case 'other_creatures_you_control': return bfCreatures().filter((id) => this.cards[id].controller === p && id !== item.sourceId);
       case 'creatures_opponents_control': return bfCreatures().filter((id) => this.cards[id].controller !== p);
