@@ -18,7 +18,7 @@ const KEYWORD_JA = {
 };
 const ACTIONS = [
   'damage', 'draw', 'gain_life', 'lose_life', 'destroy', 'exile', 'bounce', 'tap', 'untap', 'pump',
-  'counters', 'token', 'counter', 'discard', 'mill', 'add_mana', 'return_from_graveyard', 'attach', 'sacrifice', 'scry', 'gain_control',
+  'counters', 'token', 'counter', 'discard', 'mill', 'add_mana', 'return_from_graveyard', 'attach', 'sacrifice', 'scry', 'gain_control', 'set_pt', 'game_draw',
 ];
 const TARGET_KINDS = [
   'any', 'player', 'opponent', 'creature', 'creature_you_control', 'creature_opponent_controls',
@@ -162,6 +162,8 @@ function describeEffectBody(e) {
     case 'attach': return '対象のクリーチャーにつける';
     case 'sacrifice': return 'これを生け贄に捧げる';
     case 'scry': return `占術${n}を行う`;
+    case 'set_pt': return `${who}はターン終了時まで${e.power ?? 0}/${e.toughness ?? 0}になる`;
+    case 'game_draw': return 'ゲームは引き分けになる';
     case 'gain_control': {
       if (!e.choose) return `${who}のコントロールを得る`;
       const kindJa = { artifact_or_creature: 'アーティファクトかクリーチャー', creature: 'クリーチャー', artifact: 'アーティファクト', permanent: 'パーマネント', nonland_permanent: '土地でないパーマネント' }[e.choose.kind] || e.choose.kind;

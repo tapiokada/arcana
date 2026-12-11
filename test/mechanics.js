@@ -147,4 +147,57 @@ test('ジャイアニズム: 相手が何も持っていなければ何も起き
   assert.ok(g.battlefield.every((id) => g.name(id) !== '森' || g.cards[id].controller === 1), '土地は奪わない');
 });
 
+test('ドラえも○: 飛行付与は飛行を持たないクリーチャーだけが対象', () => {
+  const { g, ids } = setup({ bf0: [...lands('U', 6), 'ドラえも○', '樫の森の熊', '暁の天馬'] });
+  const dora = ids.bf0[6];
+  const a = g.legalActions(0).find((x) => x.permId === dora && x.index === 0);
+  assert.ok(a.slots[0].options.includes(ids.bf0[7]), '熊は対象にできる');
+  assert.ok(!a.slots[0].options.includes(ids.bf0[8]), '飛行持ちの天馬は対象外');
+  assert.ok(g.act(0, { type: 'activate', permId: dora, index: 0, targets: [ids.bf0[7]] }).ok);
+  resolve(g);
+  assert.ok(g.kw(g.cards[ids.bf0[7]], 'flying'));
+});
+
+test('ドラえも○: 1/1にする効果のあとに+3/+3すると4/4（基本P/Tの設定が先）', () => {
+  const { g, ids } = setup({ bf0: [...lands('U', 6), 'ドラえも○'], bf1: ['溶岩の巨人'] });
+  const dora = ids.bf0[6];
+  const giant = ids.bf1[0];
+  assert.ok(g.act(0, { type: 'activate', permId: dora, index: 1, targets: [giant] }).ok); resolve(g);
+  let ch = g.chars(g.cards[giant]);
+  assert.deepStrictEqual([ch.power, ch.toughness], [1, 1]);
+  assert.ok(g.act(0, { type: 'activate', permId: dora, index: 2, targets: [giant] }).ok); resolve(g);
+  ch = g.chars(g.cards[giant]);
+  assert.deepStrictEqual([ch.power, ch.toughness], [4, 4]);
+});
+
+test('ドラえも○: 同じ能力を何度も起動できる（{T}なし）', () => {
+  const { g, ids } = setup({ bf0: [...lands('U', 6), 'ドラえも○'] });
+  const dora = ids.bf0[6];
+  for (let i = 0; i < 2; i++) { assert.ok(g.act(0, { type: 'activate', permId: dora, index: 2, targets: [dora] }).ok); resolve(g); }
+  const ch = g.chars(g.cards[dora]);
+  assert.deepStrictEqual([ch.power, ch.toughness], [12, 12]);
+});
+
+test('ドラえも○: {10}で地球を破壊するとゲームは引き分け', () => {
+  const { g, ids } = setup({ bf0: [...lands('U', 10), 'ドラえも○'] });
+  assert.ok(g.act(0, { type: 'activate', permId: ids.bf0[10], index: 3 }).ok);
+  resolve(g);
+  assert.strictEqual(g.winner, 'draw');
+});
+
+test('プロモ配布: 後からセットに加わったカードも1回だけ配布（既存データの移行含む）', () => {
+  const { Profile } = require('../app/lib/profile');
+  const fs = require('fs'); const os = require('os'); const path = require('path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grant-'));
+  const store = { sets: [{ code: 'ORG', grant: 1 }], defs: { 'ORG-001': defs['ORG-001'], 'ORG-002': defs['ORG-002'] } };
+  defs['ORG-001'].set = 'ORG'; defs['ORG-002'].set = 'ORG';
+  // 旧形式: セット単位で配布済み、ORG-001 を1枚所持
+  fs.writeFileSync(path.join(dir, 'p.json'), JSON.stringify({ name: 'x', gold: 0, collection: { 'ORG-001': 1 }, decks: [], settings: {}, stats: { wins: 0, losses: 0 }, starterGranted: ['ORG'] }));
+  let p = new Profile(path.join(dir, 'p.json'), store);
+  assert.deepStrictEqual([p.data.collection['ORG-001'], p.data.collection['ORG-002']], [1, 1], 'ORG-001 は再配布せず、ORG-002 だけ配布');
+  p = new Profile(path.join(dir, 'p.json'), store);
+  assert.deepStrictEqual([p.data.collection['ORG-001'], p.data.collection['ORG-002']], [1, 1], '2回目の起動では増えない');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 console.log(results.join('\n'));

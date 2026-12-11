@@ -1,7 +1,7 @@
 'use strict';
 // シンプルなヒューリスティックAI。Game インスタンスを直接参照して次のアクションを返す。
 
-const HARMFUL = new Set(['damage', 'destroy', 'exile', 'bounce', 'tap', 'lose_life', 'discard', 'mill', 'counter', 'sacrifice']);
+const HARMFUL = new Set(['damage', 'destroy', 'exile', 'bounce', 'tap', 'lose_life', 'discard', 'mill', 'counter', 'sacrifice', 'set_pt']);
 
 function value(game, id) {
   const c = game.cards[id];
@@ -212,6 +212,7 @@ function chooseAction(game, p) {
       const ab = game.def(c).abilities[a.index];
       const effs = ab.effects || [];
       if (ab.parsedCost.sacrifice && !c.isToken) continue;
+      if (effs.some((e) => e.action === 'game_draw')) continue; // AIは引き分けにする能力を使わない
       if (effs.some((e) => e.action === 'attach') && c.attachedTo) continue;
       const { map } = game.slotsFromEffects(effs);
       const targets = a.slots.length ? pickTargets(game, p, a.slots, effs, map) : [];

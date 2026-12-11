@@ -3,7 +3,7 @@
   "set": {
     "code": "ORG",
     "name": "オリジナル・プロモ",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "author": "プレイヤー作成",
     "description": "プレイヤーが外部で作成したオリジナルカードを収録するセット。",
     "grant": 1
@@ -13,14 +13,25 @@
       "id": "ORG-001",
       "name": "ジャイアニズム",
       "cost": "{B}{B}{U}{R}",
-      "types": ["Sorcery"],
-      "supertypes": ["Legendary"],
+      "types": [
+        "Sorcery"
+      ],
+      "supertypes": [
+        "Legendary"
+      ],
       "rarity": "mythic",
       "abilities": [
         {
           "type": "spell",
           "effects": [
-            { "action": "gain_control", "subject": "each_opponent", "choose": { "kind": "artifact_or_creature", "highestManaValue": true } }
+            {
+              "action": "gain_control",
+              "subject": "each_opponent",
+              "choose": {
+                "kind": "artifact_or_creature",
+                "highestManaValue": true
+              }
+            }
           ]
         }
       ],
@@ -28,6 +39,77 @@
       "flavor": "『気に入った。なら、もうオレのものだ。』",
       "image": "images/ORG-001.jpg",
       "imageType": "full"
+    },
+    {
+      "id": "ORG-002",
+      "name": "ドラえも○",
+      "cost": "{4}{U}{U}",
+      "types": [
+        "Artifact",
+        "Creature"
+      ],
+      "supertypes": [
+        "Legendary"
+      ],
+      "power": 6,
+      "toughness": 6,
+      "rarity": "rare",
+      "abilities": [
+        {
+          "type": "activated",
+          "cost": "{U}",
+          "effects": [
+            {
+              "action": "pump",
+              "keywords": [
+                "flying"
+              ],
+              "target": {
+                "kind": "creature",
+                "filter": {
+                  "notKeyword": "flying"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "activated",
+          "cost": "{U}{U}",
+          "effects": [
+            {
+              "action": "set_pt",
+              "power": 1,
+              "toughness": 1,
+              "target": "creature"
+            }
+          ]
+        },
+        {
+          "type": "activated",
+          "cost": "{U}{U}{U}",
+          "effects": [
+            {
+              "action": "pump",
+              "power": 3,
+              "toughness": 3,
+              "target": "creature"
+            }
+          ]
+        },
+        {
+          "type": "activated",
+          "cost": "{10}",
+          "effects": [
+            {
+              "action": "game_draw",
+              "message": "地球が破壊された。ゲームは引き分けになった"
+            }
+          ]
+        }
+      ],
+      "text": "{U}：飛行を持たないクリーチャー1体を対象とする。それはターン終了時まで飛行を得る。\n{U}{U}：クリーチャー1体を対象とする。それはターン終了時まで1/1になる。\n{U}{U}{U}：クリーチャー1体を対象とする。それはターン終了時まで+3/+3の修整を受ける。\n{10}：地球を破壊する。（ゲームは引き分けになる）",
+      "flavor": "『便利な道具は、だいたい使い方しだい。』"
     }
   ]
 }

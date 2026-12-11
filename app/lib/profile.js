@@ -36,11 +36,20 @@ class Profile {
   grantStarters() {
     for (const s of this.store.sets) {
       // set.grant: 数値 N を指定すると、基本土地以外の各カードを N 枚ずつ配布（デッキは作らない）
-      if (s.grant && !s.starter && !this.data.starterGranted.includes(s.code)) {
-        for (const d of Object.values(this.store.defs).filter((x) => x.set === s.code && !isBasic(x))) {
-          this.data.collection[d.id] = (this.data.collection[d.id] || 0) + Math.max(0, Math.floor(s.grant));
+      if (s.grant && !s.starter) {
+        // カード単位で配布済みを記録するので、後からセットに追加されたカードも1回だけ配布される
+        const granted = (this.data.grantedCards = this.data.grantedCards || []);
+        const cards = Object.values(this.store.defs).filter((x) => x.set === s.code && !isBasic(x));
+        if (this.data.starterGranted.includes(s.code) && !cards.some((d) => granted.includes(d.id))) {
+          // 旧形式（セット単位で記録）からの移行: 既に持っているカードは配布済みとみなす
+          for (const d of cards) if (this.data.collection[d.id]) granted.push(d.id);
         }
-        this.data.starterGranted.push(s.code);
+        for (const d of cards) {
+          if (granted.includes(d.id)) continue;
+          this.data.collection[d.id] = (this.data.collection[d.id] || 0) + Math.max(0, Math.floor(s.grant));
+          granted.push(d.id);
+        }
+        if (!this.data.starterGranted.includes(s.code)) this.data.starterGranted.push(s.code);
         continue;
       }
       if (!s.starter || this.data.starterGranted.includes(s.code)) continue;

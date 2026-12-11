@@ -106,6 +106,7 @@ class Game {
     let power = d.power ?? 0;
     let toughness = d.toughness ?? 0;
     const kw = new Set(d.keywords);
+    for (const t of c.temp) if (t.setPower !== undefined) { power = t.setPower; toughness = t.setToughness; }
     power += c.counters;
     toughness += c.counters;
     for (const t of c.temp) {
@@ -284,6 +285,7 @@ class Game {
     if (f.color && !d.colors.includes(f.color)) return false;
     if (f.notColor && d.colors.includes(f.notColor)) return false;
     if (f.keyword && !ch.keywords.has(f.keyword)) return false;
+    if (f.notKeyword && ch.keywords.has(f.notKeyword)) return false;
     if (f.attacking && !(this.combat && this.combat.attackers.some((a) => a.id === id))) return false;
     return true;
   }
@@ -842,7 +844,7 @@ class Game {
 
   selectSubject(subject, item, action) {
     const p = item.controller;
-    const def = action === 'gain_control' ? 'each_opponent' : ['draw', 'gain_life', 'lose_life', 'add_mana', 'token', 'discard', 'mill', 'scry'].includes(action) ? 'you' : 'self';
+    const def = action === 'game_draw' ? 'you' : action === 'gain_control' ? 'each_opponent' : ['draw', 'gain_life', 'lose_life', 'add_mana', 'token', 'discard', 'mill', 'scry'].includes(action) ? 'you' : 'self';
     const bfCreatures = () => this.battlefield.filter((id) => this.isCreature(this.cards[id]));
     switch (subject || def) {
       case 'you': return ['p' + p];
@@ -931,6 +933,15 @@ class Game {
           break;
         }
         case 'sacrifice': if (c && c.zone === 'battlefield') this.moveCard(t, 'graveyard'); break;
+        case 'set_pt': if (c) c.temp.push({ setPower: e.power ?? 0, setToughness: e.toughness ?? 0 }); break;
+        case 'game_draw':
+          if (!this.gameDrawn) {
+            this.gameDrawn = true;
+            this.addLog(e.message || `${item.name} の効果により、ゲームは引き分けになった`);
+            this.players.forEach((pl) => { pl.lost = true; });
+            this.checkWinner();
+          }
+          break;
         case 'gain_control':
           if (e.choose) {
             // 対象を取らない: 各プレイヤー（既定は各対戦相手）が自分のパーマネントから選ぶ
