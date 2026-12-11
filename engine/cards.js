@@ -18,7 +18,7 @@ const KEYWORD_JA = {
 };
 const ACTIONS = [
   'damage', 'draw', 'gain_life', 'lose_life', 'destroy', 'exile', 'bounce', 'tap', 'untap', 'pump',
-  'counters', 'token', 'counter', 'discard', 'mill', 'add_mana', 'return_from_graveyard', 'attach', 'sacrifice', 'scry', 'gain_control', 'set_pt', 'game_draw',
+  'counters', 'token', 'counter', 'discard', 'mill', 'add_mana', 'return_from_graveyard', 'attach', 'sacrifice', 'scry', 'gain_control', 'set_pt', 'game_draw', 'search_library',
 ];
 const TARGET_KINDS = [
   'any', 'player', 'opponent', 'creature', 'creature_you_control', 'creature_opponent_controls',
@@ -164,6 +164,11 @@ function describeEffectBody(e) {
     case 'scry': return `占術${n}を行う`;
     case 'set_pt': return `${who}はターン終了時まで${e.power ?? 0}/${e.toughness ?? 0}になる`;
     case 'game_draw': return 'ゲームは引き分けになる';
+    case 'search_library': {
+      const what = e.cardType ? `${TYPE_JA[e.cardType] || e.cardType}・カード` : 'カード';
+      return e.to === 'hand' ? `あなたのライブラリーから${what}1枚を探し、それを公開してあなたの手札に加える。その後、ライブラリーを切り直す`
+        : `あなたのライブラリーから${what}1枚を探し、それを公開する。その後、ライブラリーを切り直し、そのカードを一番上に置く`;
+    }
     case 'gain_control': {
       if (!e.choose) return `${who}のコントロールを得る`;
       const kindJa = { artifact_or_creature: 'アーティファクトかクリーチャー', creature: 'クリーチャー', artifact: 'アーティファクト', permanent: 'パーマネント', nonland_permanent: '土地でないパーマネント' }[e.choose.kind] || e.choose.kind;
@@ -246,6 +251,10 @@ function validateSet(json, fileExists = () => true) {
         if (e.action !== 'gain_control') errors.push(`${w}: choose は gain_control でのみ使えます`);
         else if (typeof e.choose !== 'object' || !TARGET_KINDS.includes(e.choose.kind)) errors.push(`${w}: choose.kind が不正です`);
         if (e.target !== undefined) errors.push(`${w}: choose と target は同時に指定できません`);
+      }
+      if (e.action === 'search_library') {
+        if (e.to !== undefined && !['top', 'hand'].includes(e.to)) errors.push(`${w}: search_library の to は top か hand です`);
+        if (e.cardType !== undefined && !CARD_TYPES.includes(e.cardType)) errors.push(`${w}: cardType が不正です`);
       }
       if (e.action === 'gain_control' && e.choose === undefined && e.target === undefined) errors.push(`${w}: gain_control には target か choose が必要です`);
       if (e.action === 'token') {

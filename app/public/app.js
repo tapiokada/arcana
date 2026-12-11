@@ -69,7 +69,7 @@ function onMsg(m) {
 function sameDecision(a, b) {
   const ka = a.decision && a.decision.kind;
   const kb = b.decision && b.decision.kind;
-  return ka && ka === kb && ['attackers', 'blockers', 'bottom', 'discard', 'mulligan', 'scry'].includes(ka);
+  return ka && ka === kb && ['attackers', 'blockers', 'bottom', 'discard', 'mulligan', 'scry', 'searchLibrary'].includes(ka);
 }
 function toast(msg, cls = '') {
   const d = h('div', { class: cls }, msg);
@@ -600,6 +600,7 @@ function renderGame() {
     switch (dec.kind) {
       case 'mulligan': prompt.append('手札をキープしますか？'); break;
       case 'scry': prompt.append(`🔮 占術${dec.n}：ライブラリーの上のカードを確認しています`); break;
+      case 'searchLibrary': prompt.append(`🔍 ${dec.name}：ライブラリーからカードを1枚選んでください`); break;
       case 'bottom': case 'discard': {
         ui.sel = ui.sel || new Set();
         prompt.append(dec.kind === 'bottom' ? `ライブラリーの一番下に置くカードを ${dec.n} 枚選んでください` : `捨てるカードを ${dec.n} 枚選んでください`, ` （${ui.sel.size}/${dec.n}）`);
@@ -623,7 +624,7 @@ function renderGame() {
       default: break;
     }
   } else if (v.decision && v.decision.kind === 'waiting') {
-    prompt.append(h('span', { class: 'muted' }, { mulligan: '相手がマリガンを検討中…', attackers: '相手が攻撃を選んでいます…', blockers: '相手がブロックを選んでいます…', targets: '相手が対象を選んでいます…', scry: '相手が占術を行っています…', choosePermanent: '相手がコントロールを渡すものを選んでいます…', discard: '相手がカードを捨てています…', bottom: '相手がカードを選んでいます…' }[v.decision.for] || '相手の選択を待っています…'));
+    prompt.append(h('span', { class: 'muted' }, { mulligan: '相手がマリガンを検討中…', attackers: '相手が攻撃を選んでいます…', blockers: '相手がブロックを選んでいます…', targets: '相手が対象を選んでいます…', scry: '相手が占術を行っています…', searchLibrary: '相手がライブラリーを探しています…', choosePermanent: '相手がコントロールを渡すものを選んでいます…', discard: '相手がカードを捨てています…', bottom: '相手がカードを選んでいます…' }[v.decision.for] || '相手の選択を待っています…'));
   } else if (v.priority === me) {
     if (v.stack.length) {
       const top = v.stack[v.stack.length - 1];
@@ -683,7 +684,33 @@ function renderGame() {
 
   // マリガンのモーダル / 結果
   const modal = $('#modal');
-  if (dec && dec.kind === 'scry') {
+  if (dec && dec.kind === 'searchLibrary') {
+    // ライブラリー探索: 1枚選んで決定（並びはマナ総量順で、ライブラリーの順番は分からない）
+    modal.innerHTML = '';
+    const sel = ui.searchSel;
+    modal.append(h('div', { class: 'box', style: 'text-align:center;width:min(1100px,92vw)' },
+      h('h2', {}, `${dec.name}：ライブラリーを探す`),
+      h('p', { class: 'muted' }, `ライブラリーのカード ${dec.cards.length}枚（同じカードはまとめて表示、土地以外が先）。1枚クリックして選び、「決定」を押してください。`),
+      h('div', { class: 'grid', style: 'justify-content:center;max-height:58vh;overflow:auto' }, (() => {
+        // 同名カード（同じ defId）は1枚にまとめて枚数を表示
+        const groups = [];
+        for (const c of dec.cards) {
+          const key = c.defId || c.name;
+          const g = groups.find((x) => x.key === key);
+          if (g) g.ids.push(c.id); else groups.push({ key, card: c, ids: [c.id] });
+        }
+        const isLand = (c) => (c.types || []).includes('Land');
+        groups.sort((a, b) => isLand(a.card) - isLand(b.card));
+        return groups.map((g) => h('div', { class: 'cell' },
+          cardEl(g.card, { w: 130, cls: g.ids.includes(sel) ? 'selected' : 'can-act', onclick: () => { ui.searchSel = g.ids[0]; renderGame(); } }),
+          h('div', { class: g.ids.length > 1 ? 'count-badge' : 'count-badge zero' }, '×' + g.ids.length)));
+      })()),
+      h('div', { class: 'row', style: 'justify-content:center;margin-top:10px' },
+        h('button', { class: 'primary', disabled: !sel, onclick: () => { modal.classList.add('hidden'); act({ type: 'searchLibrary', id: sel }); } }, sel ? `「${(dec.cards.find((c) => c.id === sel) || {}).name}」に決定` : '決定'),
+        dec.optional ? h('button', { onclick: () => { modal.classList.add('hidden'); act({ type: 'searchLibrary', id: null }); } }, '見つからなかったことにする') : null)));
+    modal.classList.remove('hidden');
+    modal.onclick = null;
+  } else if (dec && dec.kind === 'scry') {
     // 占術: クリックで「上に残す」「一番下へ」を切り替える
     ui.scryBottom = ui.scryBottom || new Set();
     modal.innerHTML = '';
@@ -721,7 +748,7 @@ function renderGame() {
     modal.onclick = null;
   } else if (!modal.classList.contains('hidden') && !modal.querySelector('.grid .targetable') && modal.dataset.keep !== '1') {
     // 墓地表示などはそのまま、マリガン後は閉じる
-    if (modal.querySelector('.result') || modal.textContent.includes('初期手札') || modal.textContent.includes('マリガン') || modal.textContent.includes('占術')) modal.classList.add('hidden');
+    if (modal.querySelector('.result') || modal.textContent.includes('初期手札') || modal.textContent.includes('マリガン') || modal.textContent.includes('占術') || modal.textContent.includes('ライブラリーを探す')) modal.classList.add('hidden');
   }
 }
 

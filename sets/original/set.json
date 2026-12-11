@@ -3,7 +3,7 @@
   "set": {
     "code": "ORG",
     "name": "オリジナル・プロモ",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "author": "プレイヤー作成",
     "description": "プレイヤーが外部で作成したオリジナルカードを収録するセット。",
     "grant": 1
@@ -111,6 +111,34 @@
       "text": "{U}：飛行を持たないクリーチャー1体を対象とする。それはターン終了時まで飛行を得る。\n{U}{U}：クリーチャー1体を対象とする。それはターン終了時まで1/1になる。\n{U}{U}{U}：クリーチャー1体を対象とする。それはターン終了時まで+3/+3の修整を受ける。\n{10}：地球を破壊する。（ゲームは引き分けになる）",
       "flavor": "『便利な道具は、だいたい使い方しだい。』",
       "image": "images/ORG-002.jpg",
+      "imageType": "full"
+    },
+    {
+      "id": "ORG-003",
+      "name": "4次元ポケット",
+      "cost": "{2}{U}",
+      "types": [
+        "Artifact"
+      ],
+      "supertypes": [
+        "Legendary"
+      ],
+      "rarity": "mythic",
+      "abilities": [
+        {
+          "type": "activated",
+          "cost": "{2}{U},{T}",
+          "effects": [
+            {
+              "action": "search_library",
+              "to": "top"
+            }
+          ]
+        }
+      ],
+      "text": "{2}{U}, {T}：あなたのライブラリーからカード1枚を探し、それを公開する。その後、ライブラリーを切り直し、そのカードを一番上に置く。",
+      "flavor": "『欲しいものが、欲しいときに出てくる。』",
+      "image": "images/ORG-003.jpg",
       "imageType": "full"
     }
   ]

@@ -200,4 +200,27 @@ test('プロモ配布: 後からセットに加わったカードも1回だけ�
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('4次元ポケット: 選んだカードが切り直し後のライブラリーの一番上に置かれる', () => {
+  const { g, ids } = setup({ bf0: [...lands('U', 3), '4次元ポケット'], library0: ['紅蓮竜ヴォルカリオン', '島', '島'] });
+  const pocket = ids.bf0[3];
+  assert.ok(g.act(0, { type: 'activate', permId: pocket, index: 0 }).ok);
+  assert.ok(g.cards[pocket].tapped, '{T} でタップされる');
+  resolve(g);
+  assert.strictEqual(g.decision && g.decision.kind, 'searchLibrary');
+  const lib = g.players[0].library;
+  assert.strictEqual(g.decision.options.length, lib.length, 'ライブラリー全体から選べる');
+  const dragon = g.decision.options.find((id) => g.name(id) === '紅蓮竜ヴォルカリオン');
+  assert.ok(g.act(0, { type: 'searchLibrary', id: dragon }).ok);
+  assert.strictEqual(lib[lib.length - 1], dragon, '一番上にある');
+  assert.ok(g.log.some((l) => l.includes('紅蓮竜ヴォルカリオン') && l.includes('公開')), '公開がログに出る');
+  assert.ok(!g.act(0, { type: 'activate', permId: pocket, index: 0 }).ok, 'タップ済みなので同じターンに再使用できない');
+});
+
+test('4次元ポケット: カード1枚を探す効果では「見つからない」は選べない', () => {
+  const { g, ids } = setup({ bf0: [...lands('U', 3), '4次元ポケット'] });
+  assert.ok(g.act(0, { type: 'activate', permId: ids.bf0[3], index: 0 }).ok);
+  resolve(g);
+  assert.ok(!g.act(0, { type: 'searchLibrary', id: null }).ok);
+});
+
 console.log(results.join('\n'));

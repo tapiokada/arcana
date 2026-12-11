@@ -77,6 +77,17 @@ function sortForBottom(game, p, ids) {
   return landsOnBf + lands.length > 4 ? [...lands, ...spells] : [...spells, ...lands];
 }
 
+/** ライブラリー探索: 土地が足りなければ土地、足りていれば今のマナで使える一番強いカード */
+function chooseSearch(game, p, ids) {
+  const isLand = (id) => game.def(game.cards[id]).isLand;
+  const pl = game.players[p];
+  const lands = game.battlefield.filter((id) => game.cards[id].controller === p && isLand(id)).length;
+  const landsInHand = pl.hand.filter(isLand).length;
+  if (lands + landsInHand < 4) { const l = ids.find(isLand); if (l) return l; }
+  const spells = ids.filter((id) => !isLand(id) && game.def(game.cards[id]).mv <= lands + 1);
+  return spells.sort((a, b) => value(game, b) - value(game, a))[0] || ids.find((id) => !isLand(id)) || ids[0];
+}
+
 /** 占術: 土地が足りていれば土地を、足りなければ重すぎる呪文を下へ */
 function chooseScryBottom(game, p, ids) {
   const isLand = (id) => game.def(game.cards[id]).isLand;
@@ -155,6 +166,7 @@ function chooseAction(game, p) {
       case 'bottom': return { type: 'bottom', cardIds: sortForBottom(game, p, pl.hand).slice(0, d.n) };
       case 'discard': return { type: 'discard', cardIds: sortForBottom(game, p, pl.hand).slice(0, d.n) };
       case 'scry': return { type: 'scry', bottom: chooseScryBottom(game, p, d.cards) };
+      case 'searchLibrary': return { type: 'searchLibrary', id: chooseSearch(game, p, d.options) };
       case 'choosePermanent': return { type: 'choosePermanent', id: d.options.slice().sort((a, b) => value(game, a) - value(game, b))[0] };
       case 'attackers': return { type: 'declareAttackers', attackers: chooseAttackers(game, p, d.options) };
       case 'blockers': return { type: 'declareBlockers', blocks: chooseBlocks(game, p) };

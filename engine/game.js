@@ -583,6 +583,18 @@ class Game {
         this.decision = null;
         return;
       }
+      case 'searchLibrary': {
+        if (a.type !== 'searchLibrary') return { error: 'ライブラリーからカードを選んでください' };
+        if (!a.id && d.optional) { this.decision = null; this.shuffle(p); this.addLog(`${pl.name} はライブラリーを探したが、見つからなかった`); return; }
+        if (!d.options.includes(a.id)) return { error: '候補の中から1枚選んでください' };
+        this.decision = null;
+        this.addLog(`${pl.name} はライブラリーから ${this.name(a.id)} を探して公開した`);
+        const lib = pl.library;
+        lib.splice(lib.indexOf(a.id), 1);
+        this.shuffle(p);
+        if (d.to === 'hand') { lib.push(a.id); this.moveCard(a.id, 'hand'); } else lib.push(a.id); // 配列の末尾 = 一番上
+        return;
+      }
       case 'choosePermanent': {
         if (a.type !== 'choosePermanent' || !d.options.includes(a.id)) return { error: '候補の中から1つ選んでください' };
         this.decision = null;
@@ -844,7 +856,7 @@ class Game {
 
   selectSubject(subject, item, action) {
     const p = item.controller;
-    const def = action === 'game_draw' ? 'you' : action === 'gain_control' ? 'each_opponent' : ['draw', 'gain_life', 'lose_life', 'add_mana', 'token', 'discard', 'mill', 'scry'].includes(action) ? 'you' : 'self';
+    const def = action === 'game_draw' || action === 'search_library' ? 'you' : action === 'gain_control' ? 'each_opponent' : ['draw', 'gain_life', 'lose_life', 'add_mana', 'token', 'discard', 'mill', 'scry'].includes(action) ? 'you' : 'self';
     const bfCreatures = () => this.battlefield.filter((id) => this.isCreature(this.cards[id]));
     switch (subject || def) {
       case 'you': return ['p' + p];
@@ -933,6 +945,9 @@ class Game {
           break;
         }
         case 'sacrifice': if (c && c.zone === 'battlefield') this.moveCard(t, 'graveyard'); break;
+        case 'search_library':
+          if (isP(t)) this.pendingDiscards.push({ kind: 'search', player: Number(t.slice(1)), to: e.to || 'top', cardType: e.cardType || null, name: item.name });
+          break;
         case 'set_pt': if (c) c.temp.push({ setPower: e.power ?? 0, setToughness: e.toughness ?? 0 }); break;
         case 'game_draw':
           if (!this.gameDrawn) {
@@ -1100,6 +1115,15 @@ class Game {
       if (this.decision) return;
       if (this.pendingDiscards.length) {
         const pd = this.pendingDiscards.shift();
+        if (pd.kind === 'search') {
+          const lib = this.players[pd.player].library;
+          const opts = lib.filter((id) => !pd.cardType || this.hasType(this.cards[id], pd.cardType));
+          if (!opts.length) { this.shuffle(pd.player); this.addLog(`${this.players[pd.player].name} はライブラリーを探したが、見つからなかった`); continue; }
+          // ライブラリーの並び順が漏れないよう、マナ総量・名前順に並べて見せる
+          opts.sort((a, b) => this.def(this.cards[a]).mv - this.def(this.cards[b]).mv || this.name(a).localeCompare(this.name(b)));
+          this.decision = { kind: 'searchLibrary', player: pd.player, options: opts, cards: opts, to: pd.to, name: pd.name, optional: !!pd.cardType };
+          return;
+        }
         if (pd.kind === 'gainControl') {
           const opts = this.controlChoiceOptions(pd.choose, pd.player);
           if (opts.length === 1) this.gainControl(opts[0], pd.to);
@@ -1154,6 +1178,7 @@ class Game {
     if (dec) {
       if (dec.player === p) {
         decision = { kind: dec.kind, n: dec.n, options: dec.options, name: dec.name, slots: dec.slots };
+        if (dec.kind === 'searchLibrary') { decision.cards = dec.cards.map((id) => this.cardView(id, p)); decision.optional = dec.optional; }
         if (dec.kind === 'scry') decision.cards = dec.cards.map((id) => this.cardView(id, p));
         if (dec.kind === 'blockers') {
           decision.blockers = this.eligibleBlockers(p);
