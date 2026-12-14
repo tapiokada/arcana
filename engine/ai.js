@@ -99,6 +99,7 @@ function chooseScryBottom(game, p, ids) {
 function canBlock(game, blockerId, attackerId) {
   const A = game.cards[attackerId];
   const B = game.cards[blockerId];
+  if (game.kw(A, 'unblockable')) return false;
   return !game.kw(A, 'flying') || game.kw(B, 'flying') || game.kw(B, 'reach');
 }
 
@@ -168,7 +169,8 @@ function chooseAction(game, p) {
       case 'scry': return { type: 'scry', bottom: chooseScryBottom(game, p, d.cards) };
       case 'searchLibrary': return { type: 'searchLibrary', id: chooseSearch(game, p, d.options) };
       case 'choosePermanent': return { type: 'choosePermanent', id: d.options.slice().sort((a, b) => value(game, a) - value(game, b))[0] };
-      case 'attackers': return { type: 'declareAttackers', attackers: chooseAttackers(game, p, d.options) };
+      case 'attackers': return { type: 'declareAttackers', attackers: [...new Set([...(d.required || []), ...chooseAttackers(game, p, d.options)])] };
+      case 'payWard': return { type: 'payWard', pay: true };
       case 'blockers': return { type: 'declareBlockers', blocks: chooseBlocks(game, p) };
       case 'targets': {
         const { map } = game.slotsFromEffects(d.trigger.effects);
@@ -231,6 +233,8 @@ function chooseAction(game, p) {
       if (effs.some((e) => e.action === 'attach') && c.attachedTo) continue;
       const { map } = game.slotsFromEffects(effs);
       const targets = a.slots.length ? pickTargets(game, p, a.slots, effs, map) : [];
+      // アンタップする能力は、タップ状態の対象にだけ使う
+      if (targets && effs.some((e) => e.action === 'untap') && targets.some((t) => game.cards[t] && !game.cards[t].tapped)) continue;
       if (targets) return { type: 'activate', permId: a.permId, index: a.index, targets };
     }
   }

@@ -273,4 +273,217 @@ test('フェイズ・アウト中は全体除去でも破壊されない', () =>
   assert.ok(g.battlefield.includes(dora), 'ネズミが破壊されたので戻ってきて生き残る');
 });
 
+// ===== ミニエキスパンション「ドラえも○ ― 22世紀の遺産」 =====
+const tokensNamed = (g, n, p = 0) => g.battlefield.filter((id) => g.name(id) === n && g.cards[id].controller === p);
+const toMain = (g) => { g.decision = null; g.step = 'main1'; g.active = 0; g.priority = 0; };
+
+test('スネ○: 宝物を生成し、宝物は生け贄にして好きな色のマナになる（他のマナ源を優先して使う）', () => {
+  const { g, ids } = setup({ hand: ['骨川スネ○', '雷撃の矢'], bf0: ['沼', '沼'] });
+  assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[0] }).ok); resolve(g);
+  assert.strictEqual(tokensNamed(g, '宝物').length, 1);
+  // 赤マナ源は宝物だけ → 雷撃の矢 {R} を唱えると宝物が生け贄になる
+  assert.ok(g.legalActions(0).some((a) => a.cardId === ids.hand[1]), '宝物で赤マナを出せる');
+  assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[1], targets: ['p1'] }).ok); resolve(g);
+  assert.strictEqual(tokensNamed(g, '宝物').length, 0, '宝物は生け贄になった');
+});
+
+test('スネ○: パワー4以上のクリーチャーがいる間だけ呪禁', () => {
+  const { g, ids } = setup({ bf0: ['骨川スネ○'] });
+  const sune = ids.bf0[0];
+  assert.ok(!g.kw(g.cards[sune], 'hexproof'));
+  const big = g.newCard({ defId: Object.values(defs).find((d) => d.name === '剛田○').id, owner: 0, zone: 'battlefield' }); g.battlefield.push(big.id);
+  assert.ok(g.kw(g.cards[sune], 'hexproof'), '剛田○(4/4)がいると呪禁');
+  assert.ok(!g.targetOptions('creature', 1).includes(sune), '相手の対象にならない');
+});
+
+test('独裁スイッチ: 対象と同じ名前のクリーチャーをすべて追放', () => {
+  const { g, ids } = setup({ hand: ['独裁スイッチ'], bf0: ['沼', '沼', '沼', '沼', '樫の森の熊'], bf1: ['樫の森の熊', '樫の森の熊', '暁の天馬'] });
+  assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[0], targets: [ids.bf1[0]] }).ok); resolve(g);
+  assert.ok(!g.battlefield.some((id) => g.name(id) === '樫の森の熊'), '自分の熊も含めて3体とも追放');
+  assert.ok(g.battlefield.some((id) => g.name(id) === '暁の天馬'));
+});
+
+test('悪魔のパスポート: 各ターン最初の呪文でだけ誘発', () => {
+  const { g, ids } = setup({ hand: ['空気砲', '空気砲'], bf0: ['山', '山', '悪魔のパスポート'] });
+  const hand0 = g.players[0].hand.length;
+  assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[0], targets: ['p1'] }).ok); resolve(g);
+  assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[1], targets: ['p1'] }).ok); resolve(g);
+  assert.strictEqual(g.players[0].life, 18, '2点失うのは1回だけ');
+  assert.strictEqual(g.players[0].hand.length, hand0 - 2 + 1, '1枚だけ引く');
+});
+
+test('剛田○: 可能なら攻撃しなければならず、攻撃時に相手のクリーチャー最大1体をブロック不可に', () => {
+  const { g, ids } = setup({ bf0: ['剛田○'], bf1: ['樫の森の熊', '大樹の番人'] });
+  g.step = 'beginCombat'; g.priority = 0;
+  g.act(0, { type: 'pass' }); g.act(1, { type: 'pass' });
+  assert.strictEqual(g.decision.kind, 'attackers');
+  assert.ok(!g.act(0, { type: 'declareAttackers', attackers: [] }).ok, '攻撃しない選択はできない');
+  assert.ok(g.act(0, { type: 'declareAttackers', attackers: [ids.bf0[0]] }).ok);
+  assert.strictEqual(g.decision && g.decision.kind, 'targets', '対象を選ぶ（任意）');
+  assert.ok(g.act(0, { type: 'chooseTargets', targets: [ids.bf1[1]] }).ok);
+  resolve(g);
+  assert.ok(!g.eligibleBlockers(1).includes(ids.bf1[1]), '大樹の番人はブロックできない');
+  assert.ok(g.eligibleBlockers(1).includes(ids.bf1[0]));
+});
+
+test('剛田○: 「最大1体」なので対象を選ばなくてもよい', () => {
+  const { g, ids } = setup({ bf0: ['剛田○'], bf1: ['樫の森の熊'] });
+  g.step = 'beginCombat'; g.priority = 0;
+  g.act(0, { type: 'pass' }); g.act(1, { type: 'pass' });
+  assert.ok(g.act(0, { type: 'declareAttackers', attackers: [ids.bf0[0]] }).ok);
+  assert.ok(g.act(0, { type: 'chooseTargets', targets: [null] }).ok, '0体を選べる');
+  resolve(g);
+  assert.ok(g.eligibleBlockers(1).includes(ids.bf1[0]));
+});
+
+test('ネズミだ！: 速攻のネズミ2体は終了ステップに追放され、その間ドラえも○は退避する', () => {
+  const { g, ids } = setup({ hand: ['ネズミだ！'], bf0: ['山', '山', 'ドラえも○'] });
+  assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[0] }).ok); resolve(g);
+  assert.strictEqual(tokensNamed(g, 'ネズミ').length, 2);
+  assert.ok(g.kw(g.cards[tokensNamed(g, 'ネズミ')[0]], 'haste'));
+  assert.strictEqual(g.cards[ids.bf0[2]].zone, 'phased', 'ネズミがいる間ドラえも○は退避');
+  g.enterStep('end'); g.run();
+  assert.strictEqual(tokensNamed(g, 'ネズミ').length, 0, '終了ステップに追放');
+  assert.ok(g.battlefield.includes(ids.bf0[2]), 'ドラえも○が戻る');
+});
+
+test('ピー○: 上陸でカウンター、パワー4以上でトランプル', () => {
+  const { g, ids } = setup({ hand: ['森', '森', '森'], bf0: ['ピー○'] });
+  const pi = ids.bf0[0];
+  for (let i = 0; i < 3; i++) { g.players[0].landsPlayed = 0; toMain(g); assert.ok(g.act(0, { type: 'playLand', cardId: ids.hand[i] }).ok); resolve(g); }
+  assert.strictEqual(g.chars(g.cards[pi]).power, 4);
+  assert.ok(g.kw(g.cards[pi], 'trample'));
+});
+
+test('ビッグライト: +3/+3とトランプル', () => {
+  const { g, ids } = setup({ hand: ['ビッグライト'], bf0: ['森', '樫の森の熊'] });
+  assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[0], targets: [ids.bf0[1]] }).ok); resolve(g);
+  const ch = g.chars(g.cards[ids.bf0[1]]);
+  assert.deepStrictEqual([ch.power, ch.toughness, ch.keywords.has('trample')], [5, 5, true]);
+});
+
+test('バイバ○ン: アップキープごとに食物が倍になり、20個以上で敗北', () => {
+  const { g, ids } = setup({ hand: ['バイバ○ン'], bf0: ['森', '森', '森'] });
+  assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[0] }).ok); resolve(g);
+  assert.strictEqual(tokensNamed(g, '食物').length, 1);
+  const counts = [];
+  for (let i = 0; i < 5 && g.winner === null; i++) {
+    g.active = 0; g.enterStep('upkeep'); g.run(); resolve(g);
+    counts.push(tokensNamed(g, '食物').length);
+  }
+  assert.deepStrictEqual(counts.slice(0, 4), [2, 4, 8, 16]);
+  assert.strictEqual(g.winner, 1, '32個になった時点で敗北');
+});
+
+test('食物: {2}, {T}, 生け贄で3点回復', () => {
+  const { g, ids } = setup({ hand: ['バイバ○ン'], bf0: ['森', '森', '森', '森', '森'] });
+  assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[0] }).ok); resolve(g);
+  const food = tokensNamed(g, '食物')[0];
+  assert.ok(g.act(0, { type: 'activate', permId: food, index: 0 }).ok); resolve(g);
+  assert.strictEqual(g.players[0].life, 23);
+});
+
+test('どこでもド○: このターンブロックされない', () => {
+  const { g, ids } = setup({ bf0: ['山', '山', '山', 'どこでもド○', '樫の森の熊'], bf1: ['大樹の番人'] });
+  assert.ok(g.act(0, { type: 'activate', permId: ids.bf0[3], index: 0, targets: [ids.bf0[4]] }).ok); resolve(g);
+  g.combat = { defender: 1, attackers: [{ id: ids.bf0[4], blockers: [], blocked: false }], firstStrikeDone: new Set() };
+  assert.ok(g.validateBlocks(1, [{ blocker: ids.bf1[0], attacker: ids.bf0[4] }]), 'ブロックできない');
+});
+
+test('タイムマシン: 追加ターンを得て、そのアンタップ・ステップではアンタップしない', () => {
+  const { g, ids } = setup({ bf0: [...lands('U', 5), 'タイムマシン'] });
+  const tm = ids.bf0[5];
+  const turn = g.turn;
+  g.shouldAutoPass = () => false; // 他にやることがなくても先へ進めず、1手ずつ確認する
+  assert.ok(g.act(0, { type: 'activate', permId: tm, index: 0 }).ok);
+  g.act(0, { type: 'pass' }); g.act(1, { type: 'pass' });
+  assert.deepStrictEqual(g.extraTurns, [0]);
+  g.step = 'cleanup'; g.priority = null; g.decision = null; g.nextStep();
+  assert.strictEqual(g.turn, turn + 1); assert.strictEqual(g.active, 0, '同じプレイヤーの追加ターン');
+  assert.ok(g.cards[tm].tapped, 'タイムマシンはアンタップしない');
+  assert.ok(!g.cards[ids.bf0[0]].tapped, '土地はアンタップする');
+  g.step = 'cleanup'; g.priority = null; g.decision = null; g.nextStep();
+  assert.strictEqual(g.active, 1, '追加ターンの次は相手のターン');
+});
+
+test('ドラ○: {T}と対象のマナ・コストでアーティファクトをアンタップ（払えない対象は選べない）', () => {
+  const { g, ids } = setup({ bf0: [...lands('U', 6), 'ドラ○', 'タイムマシン', 'どこでもド○'] });
+  const [dorami, tm, door] = ids.bf0.slice(6);
+  g.cards[tm].tapped = true; g.cards[door].tapped = true;
+  const a = g.legalActions(0).find((x) => x.permId === dorami);
+  assert.ok(a.slots[0].options.includes(door) && a.slots[0].options.includes(tm), '6マナならどちらも対象にできる');
+  assert.ok(!a.slots[0].options.includes(dorami), '自分自身は対象外');
+  assert.ok(g.act(0, { type: 'activate', permId: dorami, index: 1, targets: [door] }).ok); resolve(g);
+  assert.ok(!g.cards[door].tapped, 'どこでもド○がアンタップ');
+  assert.strictEqual(ids.bf0.slice(0, 6).filter((id) => g.cards[id].tapped).length, 3, '{3} を支払った');
+});
+
+test('ドラ○: 他のアーティファクトは護法{2}（相手は払わないと打ち消される）', () => {
+  const { g, ids } = setup({ bf0: ['ドラ○', 'どこでもド○'], bf1: [] });
+  const door = ids.bf0[1];
+  // 相手の 自然の還元 がどこでもド○を対象にする
+  g.active = 1; g.priority = 1;
+  const nat = g.newCard({ defId: Object.values(defs).find((d) => d.name === '自然の還元').id, owner: 1, zone: 'hand' }); g.players[1].hand.push(nat.id);
+  for (const n of ['森', '森', '森', '森']) { const l = g.newCard({ defId: Object.values(defs).find((d) => d.name === n).id, owner: 1, zone: 'battlefield' }); l.sick = false; g.battlefield.push(l.id); }
+  assert.ok(g.act(1, { type: 'cast', cardId: nat.id, targets: [door] }).ok);
+  assert.ok(g.log.some((l) => l.includes('護法{2}が誘発')), '護法が誘発する');
+  resolve(g);
+  assert.strictEqual(g.decision && g.decision.kind, 'payWard');
+  assert.ok(g.act(1, { type: 'payWard', pay: false }).ok); resolve(g);
+  assert.ok(g.battlefield.includes(door), '払わなかったので打ち消され、どこでもド○は残る');
+});
+
+test('護法: 支払えば呪文は打ち消されない', () => {
+  const { g, ids } = setup({ bf0: ['ドラ○', 'どこでもド○'] });
+  const door = ids.bf0[1];
+  g.active = 1; g.priority = 1;
+  const nat = g.newCard({ defId: Object.values(defs).find((d) => d.name === '自然の還元').id, owner: 1, zone: 'hand' }); g.players[1].hand.push(nat.id);
+  for (let i = 0; i < 4; i++) { const l = g.newCard({ defId: Object.values(defs).find((d) => d.name === '森').id, owner: 1, zone: 'battlefield' }); l.sick = false; g.battlefield.push(l.id); }
+  assert.ok(g.act(1, { type: 'cast', cardId: nat.id, targets: [door] }).ok); resolve(g);
+  assert.ok(g.act(1, { type: 'payWard', pay: true }).ok); resolve(g);
+  assert.ok(!g.battlefield.includes(door), '支払ったので自然の還元が解決して破壊');
+});
+
+test('22世紀の未来都市: 色マナはアーティファクト呪文にしか使えない', () => {
+  const { g, ids } = setup({ hand: ['雷撃の矢', '魔力の宝珠'], bf0: ['22世紀の未来都市', '22世紀の未来都市'] });
+  assert.ok(!g.legalActions(0).some((a) => a.cardId === ids.hand[0]), '雷撃の矢（赤）は唱えられない');
+  assert.ok(g.legalActions(0).some((a) => a.cardId === ids.hand[1]), '魔力の宝珠（アーティファクト）は唱えられる');
+  // 手動で赤を出すと専用プールに入る
+  assert.ok(g.act(0, { type: 'tapMana', permId: ids.bf0[0], color: 'R' }).ok);
+  assert.strictEqual(g.players[0].poolArt.R, 1);
+  assert.ok(!g.legalActions(0).some((a) => a.cardId === ids.hand[0]), '専用プールの赤では雷撃の矢を唱えられない');
+});
+
+test('のび○の部屋: アーティファクトがなければタップ状態、あればアンタップ状態で出る', () => {
+  for (const withArt of [false, true]) {
+    const { g, ids } = setup({ hand: ['のび○の部屋'], bf0: withArt ? ['タケコプ○ー'] : [] });
+    assert.ok(g.act(0, { type: 'playLand', cardId: ids.hand[0] }).ok); resolve(g);
+    const room = g.battlefield.find((id) => g.name(id) === 'のび○の部屋');
+    assert.strictEqual(g.cards[room].tapped, !withArt);
+  }
+});
+
+test('おばあちゃんの思い出: 墓地のマナ総量2以下のパーマネントを戦場に戻す', () => {
+  const { g, ids } = setup({ hand: ['おばあちゃんの思い出'], bf0: ['平地', '平地'] });
+  const bear = g.newCard({ defId: Object.values(defs).find((d) => d.name === '樫の森の熊').id, owner: 0, zone: 'graveyard' }); g.players[0].graveyard.push(bear.id);
+  const giant = g.newCard({ defId: Object.values(defs).find((d) => d.name === '溶岩の巨人').id, owner: 0, zone: 'graveyard' }); g.players[0].graveyard.push(giant.id);
+  const a = g.legalActions(0).find((x) => x.cardId === ids.hand[0]);
+  assert.deepStrictEqual(a.slots[0].options, [bear.id], 'マナ総量5の巨人は対象外');
+  assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[0], targets: [bear.id] }).ok); resolve(g);
+  assert.ok(g.battlefield.some((id) => g.name(id) === '樫の森の熊'));
+  assert.strictEqual(g.players[0].life, 23);
+});
+
+test('野比のび○: 攻撃できず、{T}で攻撃クリーチャーに3点', () => {
+  const { g, ids } = setup({ bf0: ['野比のび○'], bf1: ['戦場の狂戦士'] });
+  assert.ok(!g.eligibleAttackers(0).includes(ids.bf0[0]), '攻撃できない');
+  g.active = 1; g.step = 'declareAttackers';
+  g.combat = { defender: 0, attackers: [{ id: ids.bf1[0], blockers: [], blocked: false }], firstStrikeDone: new Set() };
+  g.priority = 0;
+  const a = g.legalActions(0).find((x) => x.permId === ids.bf0[0]);
+  assert.deepStrictEqual(a.slots[0].options, [ids.bf1[0]], '攻撃クリーチャーだけが対象');
+  assert.ok(g.act(0, { type: 'activate', permId: ids.bf0[0], index: 0, targets: [ids.bf1[0]] }).ok); resolve(g);
+  assert.ok(!g.battlefield.includes(ids.bf1[0]), '3/2の狂戦士は倒れる');
+});
+
 console.log(results.join('\n'));

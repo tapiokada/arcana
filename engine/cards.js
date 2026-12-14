@@ -10,21 +10,23 @@ const RARITIES = ['common', 'uncommon', 'rare', 'mythic', 'basic', 'token'];
 const KEYWORDS = [
   'flying', 'reach', 'first_strike', 'double_strike', 'trample', 'deathtouch', 'lifelink',
   'vigilance', 'haste', 'defender', 'menace', 'hexproof', 'indestructible', 'flash',
+  'must_attack', 'cant_block', 'unblockable',
 ];
 const KEYWORD_JA = {
   flying: '飛行', reach: '到達', first_strike: '先制攻撃', double_strike: '二段攻撃', trample: 'トランプル',
   deathtouch: '接死', lifelink: '絆魂', vigilance: '警戒', haste: '速攻', defender: '防衛', menace: '威迫',
   hexproof: '呪禁', indestructible: '破壊不能', flash: '瞬速',
+  must_attack: '可能なら攻撃する', cant_block: 'このターンブロックできない', unblockable: 'このターンブロックされない',
 };
 const ACTIONS = [
   'damage', 'draw', 'gain_life', 'lose_life', 'destroy', 'exile', 'bounce', 'tap', 'untap', 'pump',
-  'counters', 'token', 'counter', 'discard', 'mill', 'add_mana', 'return_from_graveyard', 'attach', 'sacrifice', 'scry', 'gain_control', 'set_pt', 'game_draw', 'search_library',
+  'counters', 'token', 'counter', 'discard', 'mill', 'add_mana', 'return_from_graveyard', 'attach', 'sacrifice', 'scry', 'gain_control', 'set_pt', 'game_draw', 'search_library', 'extra_turn', 'skip_next_untap', 'lose_game',
 ];
 const TARGET_KINDS = [
   'any', 'player', 'opponent', 'creature', 'creature_you_control', 'creature_opponent_controls',
   'permanent', 'nonland_permanent', 'noncreature_permanent', 'artifact', 'enchantment', 'land',
   'artifact_or_enchantment', 'artifact_or_creature', 'spell', 'creature_spell', 'noncreature_spell',
-  'creature_card_in_your_graveyard', 'card_in_your_graveyard',
+  'creature_card_in_your_graveyard', 'card_in_your_graveyard', 'permanent_card_in_your_graveyard', 'artifact_you_control',
 ];
 const SUBJECTS = [
   'you', 'self', 'each_opponent', 'each_player', 'all_creatures', 'creatures_you_control',
@@ -34,9 +36,10 @@ const TRIGGERS = [
   'etb', 'dies', 'attacks', 'upkeep', 'end_step', 'creature_etb_you_control', 'landfall',
   'cast_spell', 'deals_combat_damage_to_player', 'creature_dies', 'artifact_etb_you_control',
 ];
-const CONDITIONS = ['youControl', 'yourLifeAtMost', 'cardsInYourGraveyardAtLeast'];
+const CONDITIONS = ['youControl', 'youControlNone', 'selfPowerAtLeast', 'yourLifeAtMost', 'cardsInYourGraveyardAtLeast'];
 const STATIC_AFFECTS = [
   'self', 'attached', 'creatures_you_control', 'other_creatures_you_control', 'creatures_opponents_control', 'all_creatures',
+  'other_artifacts_you_control',
 ];
 const BASIC_LAND_MANA = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' };
 const TYPE_JA = { Land: '土地', Creature: 'クリーチャー', Instant: 'インスタント', Sorcery: 'ソーサリー', Enchantment: 'エンチャント', Artifact: 'アーティファクト', Basic: '基本', Legendary: '伝説の' };
@@ -164,6 +167,9 @@ function describeEffectBody(e) {
     case 'scry': return `占術${n}を行う`;
     case 'set_pt': return `${who}はターン終了時まで${e.power ?? 0}/${e.toughness ?? 0}になる`;
     case 'game_draw': return 'ゲームは引き分けになる';
+    case 'extra_turn': return 'このターンに続いて追加の1ターンを行う';
+    case 'skip_next_untap': return 'これはあなたの次のアンタップ・ステップにアンタップしない';
+    case 'lose_game': return 'あなたはこのゲームに敗北する';
     case 'search_library': {
       const what = e.cardType ? `${TYPE_JA[e.cardType] || e.cardType}・カード` : 'カード';
       return e.to === 'hand' ? `あなたのライブラリーから${what}1枚を探し、それを公開してあなたの手札に加える。その後、ライブラリーを切り直す`
@@ -201,14 +207,14 @@ function autoText(d) {
       if (a.trigger === 'creature_dies' && a.filter === 'opponents') tr = '対戦相手がコントロールするクリーチャーが死亡するたび';
       lines.push(`${tr}、${eff(a.effects || [])}。`);
     }
-    if (a.type === 'activated') lines.push(`${fmtCost(a.cost)}：${eff(a.effects || [])}。${a.speed === 'sorcery' ? '（ソーサリー・タイミング）' : ''}`);
+    if (a.type === 'activated') lines.push(`${fmtCost(a.cost)}${a.targetCost ? '、対象のマナ・コストを支払う' : ''}：${eff(a.effects || [])}。${a.speed === 'sorcery' ? '（ソーサリー・タイミング）' : ''}`);
     if (a.type === 'static' && a.modify) {
       const af = { self: 'これ', attached: 'つけられているクリーチャー', creatures_you_control: 'あなたがコントロールするクリーチャー', other_creatures_you_control: 'あなたがコントロールする他のクリーチャー', creatures_opponents_control: '対戦相手がコントロールするクリーチャー', all_creatures: '全てのクリーチャー' }[a.affects] || a.affects;
       const m = a.modify;
       lines.push(`${af}は${m.power !== undefined || m.toughness !== undefined ? `${m.power >= 0 ? '+' : ''}${m.power || 0}/${m.toughness >= 0 ? '+' : ''}${m.toughness || 0}の修整を受ける` : ''}${m.keywords ? (m.power !== undefined ? 'とともに' : '') + m.keywords.map((k) => KEYWORD_JA[k] || k).join('・') + 'を持つ' : ''}。`);
     }
     if (a.type === 'phase_out_while' && a.condition) lines.push(`クリーチャー・タイプ「${a.condition.creatureSubtypeOnBattlefield}」を持つクリーチャーが戦場にいる間、これは戦場から取り除かれる（フェイズ・アウト）。`);
-    if (a.type === 'mana' && !d.subtypes.some((s) => BASIC_LAND_MANA[s])) lines.push(`{T}：${a.produce.includes('any') ? '好きな色1色のマナ1点' : a.produce.map((c) => `{${c}}`).join('か')}を加える。`);
+    if (a.type === 'mana' && !d.subtypes.some((s) => BASIC_LAND_MANA[s])) lines.push(`{T}${a.sacrifice ? '、これを生け贄に捧げる' : ''}：${a.produce.includes('any') ? '好きな色1色のマナ1点' : a.produce.map((c) => `{${c}}`).join('か')}を加える。${a.onlyFor === 'Artifact' ? 'このマナはアーティファクト呪文を唱えるためにしか使えない。' : ''}`);
   }
   return lines.join('\n');
 }
@@ -268,7 +274,12 @@ function validateSet(json, fileExists = () => true) {
       if (e.condition !== undefined) {
         if (typeof e.condition !== 'object') errors.push(`${w}: condition はオブジェクトです`);
         else Object.keys(e.condition).forEach((k) => !CONDITIONS.includes(k) && errors.push(`${w}: 未対応の condition "${k}"`));
-        if (e.condition && e.condition.youControl && !CARD_TYPES.includes(e.condition.youControl.type)) errors.push(`${w}: condition.youControl.type が不正`);
+        for (const key of ['youControl', 'youControlNone']) {
+          const q = e.condition && e.condition[key];
+          if (!q) continue;
+          if (!q.type && !q.subtype) errors.push(`${w}: condition.${key} には type か subtype が必要です`);
+          if (q.type && !CARD_TYPES.includes(q.type)) errors.push(`${w}: condition.${key}.type が不正`);
+        }
       }
     });
     checkEffects(c.effects, '');
@@ -277,7 +288,7 @@ function validateSet(json, fileExists = () => true) {
       if (a.type === 'phase_out_while' && !(a.condition && typeof a.condition.creatureSubtypeOnBattlefield === 'string')) errors.push(`${at} ${w}: phase_out_while には condition.creatureSubtypeOnBattlefield が必要です`);
       if (!['spell', 'triggered', 'activated', 'static', 'mana', 'phase_out_while'].includes(a.type)) errors.push(`${at} ${w}: 未対応の type "${a.type}"`);
       if (a.type === 'triggered' && !TRIGGERS.includes(a.trigger)) errors.push(`${at} ${w}: 未対応の trigger "${a.trigger}"`);
-      if (a.type === 'triggered' && a.filter !== undefined && !['noncreature', 'yours', 'opponents'].includes(a.filter)) errors.push(`${at} ${w}: 未対応の filter "${a.filter}"`);
+      if (a.type === 'triggered' && a.filter !== undefined && !['noncreature', 'yours', 'opponents', 'first_each_turn'].includes(a.filter)) errors.push(`${at} ${w}: 未対応の filter "${a.filter}"`);
       if (a.type === 'activated') { try { parseActivationCost(a.cost); } catch (e) { errors.push(`${at} ${w}: ${e.message}`); } }
       if (a.type === 'static' && !STATIC_AFFECTS.includes(a.affects)) errors.push(`${at} ${w}: 未対応の affects "${a.affects}"`);
       if (a.type === 'mana') arr(a.produce || 'C').forEach((p) => p !== 'any' && ![...COLORS, 'C'].includes(String(p).toUpperCase()) && errors.push(`${at} ${w}: produce が不正 "${p}"`));

@@ -77,7 +77,8 @@ function planPayment(cost, pool, sources) {
     const n = need.filter((x) => x === c).length;
     if (n && sources.filter((s) => s.colors.includes(c)).length < n) return null;
   }
-  const srcs = sources.slice().sort((a, b) => a.colors.length - b.colors.length);
+  // priority の大きいマナ源（生け贄にする宝物など）は最後に使う
+  const srcs = sources.slice().sort((a, b) => (a.priority || 0) - (b.priority || 0) || a.colors.length - b.colors.length);
   const used = new Array(srcs.length).fill(null);
   let steps = 0;
   const bt = (i) => {
@@ -100,7 +101,9 @@ function planPayment(cost, pool, sources) {
     fromPool[c] += use;
     g -= use;
   }
-  for (let j = srcs.length - 1; j >= 0 && g > 0; j--) {
+  const order = srcs.map((s, j) => j).sort((a, b) => (srcs[a].priority || 0) - (srcs[b].priority || 0) || b - a);
+  for (const j of order) {
+    if (g <= 0) break;
     if (used[j] === null) {
       used[j] = srcs[j].colors[0];
       g--;

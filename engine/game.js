@@ -1,7 +1,7 @@
 'use strict';
 // ルールエンジン（ホスト権威型）。MTG総合ルールの主要部分を実装。
 
-const { emptyPool, expandColors, planPayment, MANA_TYPES } = require('./mana');
+const { emptyPool, expandColors, planPayment, parseManaCost, MANA_TYPES } = require('./mana');
 const { normalizeDef, typeLine, KEYWORD_JA } = require('./cards');
 
 const STEPS = ['untap', 'upkeep', 'draw', 'main1', 'beginCombat', 'declareAttackers', 'declareBlockers',
@@ -37,11 +37,14 @@ class Game {
     this.cards = {};
     this.players = opts.players.map((p, i) => ({
       index: i, name: p.name, life: START_LIFE, library: [], hand: [], graveyard: [], exile: [],
-      pool: emptyPool(), landsPlayed: 0, mulligans: 0, drewFromEmpty: false, lost: false,
+      pool: emptyPool(), poolArt: emptyPool(), landsPlayed: 0, mulligans: 0, drewFromEmpty: false, lost: false,
       stops: new Set(p.stops || DEFAULT_STOPS),
     }));
     this.battlefield = [];
     this.phasedOut = []; // フェイズ・アウト中のパーマネント（存在しないものとして扱う）
+    this.extraTurns = []; // 追加ターンを得たプレイヤー
+    this.spellsThisTurn = [0, 0];
+    this._condDepth = 0;
     this.stack = [];
     this.log = [];
     this.turn = 0;
@@ -115,18 +118,28 @@ class Game {
       toughness += t.toughness || 0;
       (t.keywords || []).forEach((k) => kw.add(k));
     }
+    let ward = null;
     if (c.zone === 'battlefield') {
       for (const sid of this.battlefield) {
         const s = this.cards[sid];
         for (const ab of this.def(s).abilities) {
           if (ab.type !== 'static' || !ab.modify || !this.staticAffects(s, ab.affects, c)) continue;
+          if (ab.condition) {
+            // 条件付き（例: パワー4以上のクリーチャーがいる間）。条件の判定中は再帰しないよう条件付き能力を無視する
+            if (this._condDepth > 0) continue;
+            this._condDepth++;
+            const ok = this.checkCondition(ab.condition, s.controller, s.id);
+            this._condDepth--;
+            if (!ok) continue;
+          }
           power += ab.modify.power || 0;
           toughness += ab.modify.toughness || 0;
           (ab.modify.keywords || []).forEach((k) => kw.add(k));
+          if (ab.modify.ward) ward = ab.modify.ward;
         }
       }
     }
-    return { power, toughness, keywords: kw };
+    return { power, toughness, keywords: kw, ward };
   }
   staticAffects(src, affects, c) {
     const cr = this.isCreature(c);
@@ -137,6 +150,7 @@ class Game {
       case 'other_creatures_you_control': return cr && c !== src && c.controller === src.controller;
       case 'creatures_opponents_control': return cr && c.controller !== src.controller;
       case 'all_creatures': return cr;
+      case 'other_artifacts_you_control': return c !== src && c.controller === src.controller && this.hasType(c, 'Artifact');
       default: return false;
     }
   }
@@ -190,33 +204,58 @@ class Game {
       name: spec.name || 'トークン',
     });
     const c = this.newCard({ tokenDef: def, owner: controller, controller, zone: 'battlefield', isToken: true });
+    if (spec.exileAtEndStep) c.exileAtEnd = true;
     this.battlefield.push(c.id);
     this.events.push({ type: 'etb', id: c.id });
     return c.id;
   }
 
   // ---------- マナ ----------
-  manaSources(p, excludeId) {
+  /**
+   * マナ源の一覧。forArtifact=true ならアーティファクト呪文専用のマナ（onlyFor: "Artifact"）も含める。
+   * colors: 出せる色 / restricted: アーティファクト専用でしか出せない色 / sacrifice: 生け贄が必要（宝物など）
+   */
+  manaSources(p, excludeId, forArtifact = false) {
     const out = [];
     for (const id of this.battlefield) {
       const c = this.cards[id];
       if (c.controller !== p || c.tapped || id === excludeId) continue;
       if (this.isCreature(c) && c.sick && !this.kw(c, 'haste')) continue;
+      const normal = new Set();
+      const restricted = new Set();
+      let sacrifice = false;
       for (const ab of this.def(c).abilities) {
-        if (ab.type === 'mana') { out.push({ id, colors: expandColors(ab.produce) }); break; }
+        if (ab.type !== 'mana') continue;
+        if (ab.onlyFor && !forArtifact) continue;
+        for (const col of expandColors(ab.produce)) (ab.onlyFor ? restricted : normal).add(col);
+        if (ab.sacrifice) sacrifice = true;
       }
+      const colors = [...new Set([...normal, ...restricted])];
+      if (colors.length) out.push({ id, colors, restricted: [...restricted].filter((x) => !normal.has(x)), sacrifice, priority: sacrifice ? 1 : 0 });
     }
     return out;
   }
-  planCost(p, cost, excludeId) {
-    return planPayment(cost, this.players[p].pool, this.manaSources(p, excludeId));
+  planCost(p, cost, excludeId, forArtifact = false) {
+    const pl = this.players[p];
+    const pool = { ...pl.pool };
+    if (forArtifact) for (const c of MANA_TYPES) pool[c] += pl.poolArt[c];
+    return planPayment(cost, pool, this.manaSources(p, excludeId, forArtifact));
   }
-  payPlan(p, plan) {
-    const pool = this.players[p].pool;
-    for (const c of MANA_TYPES) pool[c] -= plan.fromPool[c];
-    for (const t of plan.taps) this.cards[t.id].tapped = true;
+  payPlan(p, plan, forArtifact = false) {
+    const pl = this.players[p];
+    for (const c of MANA_TYPES) {
+      let n = plan.fromPool[c];
+      if (forArtifact) { const u = Math.min(n, pl.poolArt[c]); pl.poolArt[c] -= u; n -= u; }
+      pl.pool[c] -= n;
+    }
+    const sources = this.manaSources(p, null, forArtifact);
+    for (const t of plan.taps) {
+      const src = sources.find((x) => x.id === t.id);
+      this.cards[t.id].tapped = true;
+      if (src && src.sacrifice) this.moveCard(t.id, 'graveyard');
+    }
   }
-  emptyPools() { for (const p of this.players) p.pool = emptyPool(); }
+  emptyPools() { for (const p of this.players) { p.pool = emptyPool(); p.poolArt = emptyPool(); } }
 
   // ---------- 対象 ----------
   slotsFromEffects(effects) {
@@ -234,9 +273,11 @@ class Game {
     if (d.isPermanent) return { slots: [], map: [] };
     return this.slotsFromEffects(d.spellEffects);
   }
-  matchTarget(spec, controller, id) {
+  matchTarget(spec, controller, id, sourceId = null) {
+    if (id === null || id === undefined) return false;
     const kind = typeof spec === 'object' ? spec.kind : spec;
     const f = (typeof spec === 'object' && spec.filter) || {};
+    if (f.other && id === sourceId) return false;
     if (typeof id === 'string' && id[0] === 'p') {
       const idx = Number(id.slice(1));
       if (!this.players[idx]) return false;
@@ -253,7 +294,8 @@ class Game {
     }
     if (c.zone === 'graveyard') {
       if (c.owner !== controller) return false;
-      if (kind !== 'card_in_your_graveyard' && !(kind === 'creature_card_in_your_graveyard' && d.types.includes('Creature'))) return false;
+      if (kind !== 'card_in_your_graveyard' && !(kind === 'creature_card_in_your_graveyard' && d.types.includes('Creature'))
+        && !(kind === 'permanent_card_in_your_graveyard' && d.isPermanent)) return false;
       if (f.maxManaValue !== undefined && d.mv > f.maxManaValue) return false;
       if (f.color && !d.colors.includes(f.color)) return false;
       if (f.notColor && d.colors.includes(f.notColor)) return false;
@@ -273,6 +315,7 @@ class Game {
       case 'nonland_permanent': ok = !t.includes('Land'); break;
       case 'noncreature_permanent': ok = !cr; break;
       case 'artifact': ok = t.includes('Artifact'); break;
+      case 'artifact_you_control': ok = t.includes('Artifact') && c.controller === controller; break;
       case 'enchantment': ok = t.includes('Enchantment'); break;
       case 'land': ok = t.includes('Land'); break;
       case 'artifact_or_enchantment': ok = t.includes('Artifact') || t.includes('Enchantment'); break;
@@ -291,15 +334,17 @@ class Game {
     if (f.attacking && !(this.combat && this.combat.attackers.some((a) => a.id === id))) return false;
     return true;
   }
-  targetOptions(spec, controller) {
+  targetOptions(spec, controller, sourceId = null) {
     const all = ['p0', 'p1', ...this.battlefield];
     for (const s of this.stack) if (s.kind === 'spell') all.push(s.cardId);
     for (const p of this.players) all.push(...p.graveyard);
-    return all.filter((id) => this.matchTarget(spec, controller, id));
+    return all.filter((id) => this.matchTarget(spec, controller, id, sourceId));
   }
-  slotOptions(slots, controller) {
-    return slots.map((spec) => ({ spec, options: this.targetOptions(spec, controller) }));
+  slotOptions(slots, controller, sourceId = null) {
+    return slots.map((spec) => ({ spec, options: this.targetOptions(spec, controller, sourceId), optional: !!(spec && spec.optional) }));
   }
+  /** 対象を選べないスロットがあるか（「最大1体」の任意の対象は0体でもよい） */
+  missingTargets(so) { return so.some((s) => !s.options.length && !s.optional); }
 
   // ---------- 合法アクション ----------
   sorcerySpeed(p) {
@@ -323,10 +368,10 @@ class Game {
       const instant = d.types.includes('Instant') || d.keywords.includes('flash');
       if (!instant && !ss) continue;
       const { slots } = this.spellSlots(d);
-      const so = this.slotOptions(slots, p);
-      if (so.some((s) => !s.options.length)) continue;
+      const so = this.slotOptions(slots, p, id);
+      if (this.missingTargets(so)) continue;
       if (!this.canCastLegendarySpell(p, d)) continue;
-      if (!this.planCost(p, d.manaCost)) continue;
+      if (!this.planCost(p, d.manaCost, null, d.types.includes('Artifact'))) continue;
       acts.push({ type: 'cast', cardId: id, slots: so });
     }
     for (const id of this.battlefield) {
@@ -339,9 +384,13 @@ class Game {
         if (pc.tap && !this.canActivateTap(c)) return;
         if (pc.life && pl.life < pc.life) return;
         const { slots } = this.slotsFromEffects(ab.effects || []);
-        const so = this.slotOptions(slots, p);
-        if (so.some((s) => !s.options.length)) return;
-        if (!this.planCost(p, pc.mana, pc.tap ? id : null)) return;
+        const so = this.slotOptions(slots, p, id);
+        if (ab.targetCost && so[0]) {
+          // 追加コスト＝対象のマナ・コスト: 支払える対象だけを候補に残す
+          so[0].options = so[0].options.filter((t) => this.planCost(p, this.activationCost(ab, t), pc.tap ? id : null));
+        }
+        if (this.missingTargets(so)) return;
+        if (!ab.targetCost && !this.planCost(p, pc.mana, pc.tap ? id : null)) return;
         acts.push({ type: 'activate', permId: id, index, cost: ab.cost, slots: so });
       });
     }
@@ -447,12 +496,14 @@ class Game {
   doTapMana(p, a) {
     const c = this.cards[a.permId];
     if (!c || c.controller !== p || c.zone !== 'battlefield') return { error: '不正なパーマネント' };
-    const src = this.manaSources(p).find((s) => s.id === a.permId);
+    const src = this.manaSources(p, null, true).find((s) => s.id === a.permId);
     if (!src) return { error: 'このパーマネントからマナは出せません' };
     const color = a.color || src.colors[0];
     if (!src.colors.includes(color)) return { error: 'その色のマナは出せません' };
     c.tapped = true;
-    this.players[p].pool[color]++;
+    // アーティファクト専用でしか出せない色は専用プールへ
+    if (src.restricted.includes(color)) this.players[p].poolArt[color]++; else this.players[p].pool[color]++;
+    if (src.sacrifice) this.moveCard(c.id, 'graveyard');
   }
 
   findAction(p, pred) { return this.legalActions(p).find(pred); }
@@ -460,7 +511,10 @@ class Game {
   checkTargets(so, targets) {
     targets = targets || [];
     if (targets.length !== so.length) return '対象の数が正しくありません';
-    for (let i = 0; i < so.length; i++) if (!so[i].options.includes(targets[i])) return `対象が不正です: ${this.name(targets[i])}`;
+    for (let i = 0; i < so.length; i++) {
+      if ((targets[i] === null || targets[i] === undefined) && so[i].optional) continue;
+      if (!so[i].options.includes(targets[i])) return `対象が不正です: ${this.name(targets[i])}`;
+    }
     return null;
   }
 
@@ -480,9 +534,10 @@ class Game {
     if (err) return { error: err };
     const c = this.cards[a.cardId];
     const d = this.def(c);
-    const plan = this.planCost(p, d.manaCost);
+    const forArt = d.types.includes('Artifact');
+    const plan = this.planCost(p, d.manaCost, null, forArt);
     if (!plan) return { error: 'マナが足りません' };
-    this.payPlan(p, plan);
+    this.payPlan(p, plan, forArt);
     const newId = this.moveCard(a.cardId, 'stack');
     const sp = this.spellSlots(d);
     this.stack.push({
@@ -490,7 +545,9 @@ class Game {
       effects: d.spellEffects, slots: sp.slots, map: sp.map, targets: a.targets || [],
     });
     this.addLog(`${this.players[p].name} は ${d.name} を唱えた${(a.targets || []).length ? `（対象: ${a.targets.map((t) => this.name(t)).join('、')}）` : ''}`);
-    this.events.push({ type: 'cast', controller: p, creature: d.types.includes('Creature') });
+    this.spellsThisTurn[p]++;
+    this.events.push({ type: 'cast', controller: p, creature: d.types.includes('Creature'), nth: this.spellsThisTurn[p] });
+    this.checkWard(this.stack[this.stack.length - 1]);
     this.passes = 0;
   }
 
@@ -503,7 +560,7 @@ class Game {
     const d = this.def(c);
     const ab = d.abilities[a.index];
     const pc = ab.parsedCost;
-    const plan = this.planCost(p, pc.mana, pc.tap ? c.id : null);
+    const plan = this.planCost(p, this.activationCost(ab, (a.targets || [])[0]), pc.tap ? c.id : null);
     if (!plan) return { error: 'マナが足りません' };
     this.payPlan(p, plan);
     if (pc.tap) c.tapped = true;
@@ -516,7 +573,42 @@ class Game {
     if (pc.sacrifice) this.moveCard(c.id, 'graveyard');
     this.stack.push(item);
     this.addLog(`${this.players[p].name} は ${d.name} の能力を起動した`);
+    this.checkWard(item);
     this.passes = 0;
+  }
+
+  /** 起動コストのマナ。targetCost の能力は対象のマナ・コストを上乗せする */
+  activationCost(ab, target) {
+    const base = ab.parsedCost.mana;
+    if (!ab.targetCost || !target || !this.cards[target]) return base;
+    const add = this.def(this.cards[target]).manaCost;
+    const out = { ...base };
+    for (const k of Object.keys(out)) out[k] = (base[k] || 0) + (add[k] || 0);
+    return out;
+  }
+
+  /** 護法: 相手の呪文・能力が護法を持つパーマネントを対象にしたら、護法の誘発型能力をその上に置く */
+  checkWard(item) {
+    for (const t of item.targets || []) {
+      const c = t && t[0] !== 'p' ? this.cards[t] : null;
+      if (!c || c.zone !== 'battlefield' || c.controller === item.controller) continue;
+      const ward = this.chars(c).ward;
+      if (!ward) continue;
+      this.stack.push({
+        id: 'a' + this.nextId++, kind: 'ability', controller: c.controller, name: `${this.name(t)}（護法${ward}）`, sourceId: t,
+        effects: [{ action: 'ward_counter' }], slots: [], map: [null], targets: [], wardFor: item.id, wardCost: ward, triggered: true,
+        sourceSnapshot: { defId: c.defId, tokenDef: c.tokenDef },
+      });
+      this.addLog(`${this.name(t)} の護法${ward}が誘発した（${item.name} は${ward}を支払わないと打ち消される）`);
+    }
+  }
+  /** スタック上の呪文・能力を打ち消す */
+  counterStackItem(id, reason) {
+    const i = this.stack.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    const [it] = this.stack.splice(i, 1);
+    this.addLog(`${it.name} は打ち消された${reason ? `（${reason}）` : ''}`);
+    if (it.kind === 'spell' && this.cards[it.cardId]) this.moveCard(it.cardId, 'graveyard');
   }
 
   // ---------- 選択（決定）処理 ----------
@@ -547,6 +639,8 @@ class Game {
         if (a.type !== 'declareAttackers') return { error: '攻撃クリーチャーを指定してください' };
         const ids = [...new Set(a.attackers || [])];
         if (ids.some((id) => !d.options.includes(id))) return { error: '攻撃できないクリーチャーが含まれています' };
+        const missing = (d.required || []).filter((id) => !ids.includes(id));
+        if (missing.length) return { error: `${missing.map((id) => this.name(id)).join('、')} は可能なら攻撃しなければなりません` };
         this.decision = null;
         if (!ids.length) { this.addLog('攻撃なし'); this.enterStep('main2'); return; }
         this.combat = { defender: this.opp(p), attackers: ids.map((id) => ({ id, blockers: [], blocked: false })), firstStrikeDone: new Set() };
@@ -618,13 +712,21 @@ class Game {
         this.decision = null;
         return;
       }
+      case 'payWard': {
+        if (a.type !== 'payWard') return { error: '護法のコストを支払うか選んでください' };
+        this.decision = null;
+        const cost = parseManaCost(d.cost);
+        const plan = a.pay ? this.planCost(p, cost) : null;
+        if (plan) { this.payPlan(p, plan); this.addLog(`${pl.name} は護法のコスト${d.cost}を支払った`); } else this.counterStackItem(d.itemId, '護法');
+        return;
+      }
       case 'targets': {
         if (a.type !== 'chooseTargets') return { error: '対象を選んでください' };
         const err = this.checkTargets(d.slots, a.targets);
         if (err) return { error: err };
         const t = d.trigger;
         this.decision = null;
-        this.pushTriggerToStack(t, a.targets);
+        this.pushTriggerToStack(t, a.targets.map((x) => (x === undefined ? null : x)));
         return;
       }
       default: return { error: '不明な選択' };
@@ -651,6 +753,7 @@ class Game {
       const A = this.cards[b.attacker];
       const B = this.cards[b.blocker];
       if (this.kw(A, 'flying') && !this.kw(B, 'flying') && !this.kw(B, 'reach')) return `${this.name(b.attacker)} は飛行を持っています`;
+      if (this.kw(A, 'unblockable')) return `${this.name(b.attacker)} はこのターンブロックされません`;
       count[b.attacker] = (count[b.attacker] || 0) + 1;
     }
     for (const [id, n] of Object.entries(count)) if (n === 1 && this.kw(this.cards[id], 'menace')) return `${this.name(id)} は威迫を持つので2体以上でブロックする必要があります`;
@@ -666,17 +769,19 @@ class Game {
   eligibleBlockers(p) {
     return this.battlefield.filter((id) => {
       const c = this.cards[id];
-      return c.controller === p && this.isCreature(c) && !c.tapped;
+      return c.controller === p && this.isCreature(c) && !c.tapped && !this.kw(c, 'cant_block');
     });
   }
 
   // ---------- ターン進行 ----------
   nextTurn() {
     this.turn++;
-    this.active = this.turn === 1 ? this.startPlayer : this.opp(this.active);
+    const extra = this.turn > 1 && this.extraTurns.length ? this.extraTurns.shift() : null;
+    this.active = this.turn === 1 ? this.startPlayer : extra !== null ? extra : this.opp(this.active);
+    this.spellsThisTurn = [0, 0];
     this.players[this.active].landsPlayed = 0;
     this.resolvedThisTurn = 0;
-    this.addLog(`―― ターン${this.turn}（${this.players[this.active].name}）――`);
+    this.addLog(`―― ターン${this.turn}（${this.players[this.active].name}${extra !== null ? '・追加ターン' : ''}）――`);
     this.enterStep('untap');
   }
 
@@ -695,7 +800,10 @@ class Game {
       case 'untap':
         for (const id of this.battlefield) {
           const c = this.cards[id];
-          if (c.controller === ap) { c.tapped = false; c.sick = false; }
+          if (c.controller !== ap) continue;
+          c.sick = false;
+          if (c.skipUntap) { c.skipUntap = false; continue; } // 「次のアンタップ・ステップにアンタップしない」
+          c.tapped = false;
         }
         this.priority = null;
         break;
@@ -711,7 +819,7 @@ class Game {
       case 'declareAttackers': {
         const opts = this.eligibleAttackers(ap);
         if (!opts.length) { this.enterStep('main2'); return; }
-        this.decision = { kind: 'attackers', player: ap, options: opts };
+        this.decision = { kind: 'attackers', player: ap, options: opts, required: opts.filter((id) => this.kw(this.cards[id], 'must_attack')) };
         break;
       }
       case 'declareBlockers': {
@@ -728,9 +836,13 @@ class Game {
       case 'combatDamage':
         this.combatDamage(false);
         break;
-      case 'end':
+      case 'end': {
+        // 「次の終了ステップの開始時に追放する」トークン
+        const gone = this.battlefield.filter((id) => this.cards[id].exileAtEnd);
+        if (gone.length) { this.addLog(`${gone.map((id) => this.name(id)).join('、')} は追放された`); gone.forEach((id) => this.moveCard(id, 'exile')); }
         this.events.push({ type: 'step', step: 'end', active: ap });
         break;
+      }
       case 'cleanup': {
         const over = this.players[ap].hand.length - HAND_SIZE;
         if (over > 0) this.pendingDiscards.push({ player: ap, n: over });
@@ -829,8 +941,9 @@ class Game {
       return;
     }
     const item = this.stack.pop();
-    const legal = item.targets.map((t, i) => this.matchTarget(item.slots[i], item.controller, t));
-    const fizzle = item.targets.length > 0 && legal.every((x) => !x);
+    const legal = item.targets.map((t, i) => this.matchTarget(item.slots[i], item.controller, t, item.sourceId));
+    const chosen = item.targets.filter((t) => t !== null && t !== undefined);
+    const fizzle = chosen.length > 0 && item.targets.every((t, i) => t === null || t === undefined || !legal[i]);
     if (item.kind === 'spell') {
       const c = this.cards[item.cardId];
       if (!c) return;
@@ -858,7 +971,7 @@ class Game {
 
   selectSubject(subject, item, action) {
     const p = item.controller;
-    const def = action === 'game_draw' || action === 'search_library' ? 'you' : action === 'gain_control' ? 'each_opponent' : ['draw', 'gain_life', 'lose_life', 'add_mana', 'token', 'discard', 'mill', 'scry'].includes(action) ? 'you' : 'self';
+    const def = ['game_draw', 'search_library', 'extra_turn', 'lose_game'].includes(action) ? 'you' : action === 'gain_control' ? 'each_opponent' : ['draw', 'gain_life', 'lose_life', 'add_mana', 'token', 'discard', 'mill', 'scry'].includes(action) ? 'you' : 'self';
     const bfCreatures = () => this.battlefield.filter((id) => this.isCreature(this.cards[id]));
     switch (subject || def) {
       case 'you': return ['p' + p];
@@ -878,27 +991,53 @@ class Game {
 
   applyEffects(item, legal) {
     item.effects.forEach((e, i) => {
+      if (e.action === 'ward_counter') { this.pendingDiscards.push({ kind: 'ward', itemId: item.wardFor, cost: item.wardCost }); return; }
       const si = item.map[i];
       const targets = si === null || si === undefined ? this.selectSubject(e.subject, item, e.action) : legal[si] ? [item.targets[si]] : [];
-      if (e.condition && !this.checkCondition(e.condition, item.controller)) return;
+      if (e.condition && !this.checkCondition(e.condition, item.controller, item.sourceId)) return;
       this.doEffect(e, targets.filter((t) => t[0] === 'p' || this.cards[t]), item);
     });
   }
 
   /** 条件付き効果（共鳴など）の判定。解決時点の状態で判定する */
-  checkCondition(cond, p) {
+  checkCondition(cond, p, sourceId = null) {
     const pl = this.players[p];
+    const matches = (q, id) => {
+      const c = this.cards[id];
+      if (c.controller !== p) return false;
+      if (q.type && !this.hasType(c, q.type)) return false;
+      if (q.subtype && !this.def(c).subtypes.includes(q.subtype)) return false;
+      if (q.minPower !== undefined && !(this.isCreature(c) && this.chars(c).power >= q.minPower)) return false;
+      return true;
+    };
     if (cond.youControl) {
-      const n = this.battlefield.filter((id) => this.cards[id].controller === p && this.hasType(this.cards[id], cond.youControl.type)).length;
+      const n = this.battlefield.filter((id) => matches(cond.youControl, id)).length;
       if (n < (cond.youControl.min ?? 1)) return false;
+    }
+    if (cond.youControlNone && this.battlefield.some((id) => matches(cond.youControlNone, id))) return false;
+    if (cond.selfPowerAtLeast !== undefined) {
+      const c = this.cards[sourceId];
+      if (!c || this.chars(c).power < cond.selfPowerAtLeast) return false;
     }
     if (cond.yourLifeAtMost !== undefined && pl.life > cond.yourLifeAtMost) return false;
     if (cond.cardsInYourGraveyardAtLeast !== undefined && pl.graveyard.length < cond.cardsInYourGraveyardAtLeast) return false;
     return true;
   }
 
+  /** 効果の数値。{"countYouControl": {...}} なら、条件に合うあなたのパーマネントの数 */
+  effectAmount(e, p) {
+    if (e.amount && typeof e.amount === 'object' && e.amount.countYouControl) {
+      const q = e.amount.countYouControl;
+      return this.battlefield.filter((id) => {
+        const c = this.cards[id];
+        return c.controller === p && (!q.type || this.hasType(c, q.type)) && (!q.subtype || this.def(c).subtypes.includes(q.subtype));
+      }).length;
+    }
+    return e.amount ?? 1;
+  }
+
   doEffect(e, targets, item) {
-    const amt = e.amount ?? 1;
+    const amt = this.effectAmount(e, item.controller);
     const P = (t) => this.players[Number(t.slice(1))];
     const isP = (t) => t[0] === 'p';
     for (const t of targets) {
@@ -909,7 +1048,15 @@ class Game {
         case 'gain_life': if (isP(t)) P(t).life += amt; break;
         case 'lose_life': if (isP(t)) P(t).life -= amt; break;
         case 'destroy': if (c && c.zone === 'battlefield' && !this.kw(c, 'indestructible')) this.moveCard(t, 'graveyard'); break;
-        case 'exile': if (c) this.moveCard(t, 'exile'); break;
+        case 'exile':
+          if (c && e.sameName && c.zone === 'battlefield') {
+            // それと、それと同じ名前を持つ他のすべてのクリーチャーを追放
+            const nm = this.def(c).name;
+            const all = this.battlefield.filter((id) => this.isCreature(this.cards[id]) && this.def(this.cards[id]).name === nm);
+            this.addLog(`${nm} と同じ名前のクリーチャー ${all.length}体が追放された`);
+            all.forEach((id) => this.moveCard(id, 'exile'));
+          } else if (c) this.moveCard(t, 'exile');
+          break;
         case 'bounce': if (c && c.zone === 'battlefield') this.moveCard(t, 'hand'); break;
         case 'tap': if (c) c.tapped = true; break;
         case 'untap': if (c) c.tapped = false; break;
@@ -951,6 +1098,13 @@ class Game {
         case 'sacrifice': if (c && c.zone === 'battlefield') this.moveCard(t, 'graveyard'); break;
         case 'search_library':
           if (isP(t)) this.pendingDiscards.push({ kind: 'search', player: Number(t.slice(1)), to: e.to || 'top', cardType: e.cardType || null, name: item.name });
+          break;
+        case 'extra_turn':
+          if (isP(t)) { this.extraTurns.push(Number(t.slice(1))); this.addLog(`${P(t).name} はこのターンに続いて追加の1ターンを得た`); }
+          break;
+        case 'skip_next_untap': if (c) c.skipUntap = true; break;
+        case 'lose_game':
+          if (isP(t) && !P(t).lost) { P(t).lost = true; this.addLog(e.message || `${P(t).name} は ${item.name} の効果によりゲームに敗北した`); this.checkWinner(); }
           break;
         case 'set_pt': if (c) c.temp.push({ setPower: e.power ?? 0, setToughness: e.toughness ?? 0 }); break;
         case 'game_draw':
@@ -1007,7 +1161,7 @@ class Game {
       case 'attacks': return ev.type === 'attacks' && ev.id === s.id;
       case 'upkeep': return ev.type === 'step' && ev.step === 'upkeep' && ev.active === s.controller;
       case 'end_step': return ev.type === 'step' && ev.step === 'end' && ev.active === s.controller;
-      case 'cast_spell': return ev.type === 'cast' && ev.controller === s.controller && (ab.filter !== 'noncreature' || !ev.creature);
+      case 'cast_spell': return ev.type === 'cast' && ev.controller === s.controller && (ab.filter !== 'noncreature' || !ev.creature) && (ab.filter !== 'first_each_turn' || ev.nth === 1);
       case 'deals_combat_damage_to_player': return ev.type === 'combatDamagePlayer' && ev.sourceId === s.id;
       case 'creature_dies':
         if (ev.type !== 'dies') return false;
@@ -1026,9 +1180,10 @@ class Game {
       const t = this.triggerQueue.shift();
       const { slots } = this.slotsFromEffects(t.effects);
       if (!slots.length) { this.pushTriggerToStack(t, []); continue; }
-      const so = this.slotOptions(slots, t.controller);
-      if (so.some((s) => !s.options.length)) { this.addLog(`${t.name} の誘発型能力は対象がないため取り除かれた`); continue; }
-      if (so.every((s) => s.options.length === 1)) { this.pushTriggerToStack(t, so.map((s) => s.options[0])); continue; }
+      const so = this.slotOptions(slots, t.controller, t.sourceId);
+      if (this.missingTargets(so)) { this.addLog(`${t.name} の誘発型能力は対象がないため取り除かれた`); continue; }
+      if (so.every((s) => !s.options.length)) { this.pushTriggerToStack(t, so.map(() => null)); continue; } // 任意の対象が0
+      if (so.every((s) => s.options.length === 1 && !s.optional)) { this.pushTriggerToStack(t, so.map((s) => s.options[0])); continue; }
       this.decision = { kind: 'targets', player: t.controller, trigger: t, slots: so, name: t.name };
       return;
     }
@@ -1041,6 +1196,7 @@ class Game {
       effects: t.effects, slots, map, targets, sourceSnapshot: t.sourceSnapshot, triggered: true,
     });
     this.addLog(`${t.name} の誘発型能力がスタックに置かれた`);
+    this.checkWard(this.stack[this.stack.length - 1]);
     this.passes = 0;
     if (this.priority === null && this.step !== 'cleanup') this.priority = this.active;
   }
@@ -1183,6 +1339,13 @@ class Game {
           else if (opts.length > 1) { this.decision = { kind: 'choosePermanent', player: pd.player, options: opts, to: pd.to, name: pd.name }; return; }
           continue;
         }
+        if (pd.kind === 'ward') {
+          const it = this.stack.find((x) => x.id === pd.itemId);
+          if (!it) continue;
+          if (!this.planCost(it.controller, parseManaCost(pd.cost))) { this.counterStackItem(it.id, `護法${pd.cost}を支払えない`); continue; }
+          this.decision = { kind: 'payWard', player: it.controller, cost: pd.cost, itemId: it.id, name: it.name };
+          return;
+        }
         if (pd.kind === 'scry') {
           const lib = this.players[pd.player].library;
           const k = Math.min(pd.n, lib.length);
@@ -1218,8 +1381,12 @@ class Game {
     }
     if (c.zone === 'battlefield') {
       Object.assign(v, { tapped: c.tapped, sick: c.sick && this.isCreature(c) && !this.kw(c, 'haste'), damage: c.damage, counters: c.counters, attachedTo: c.attachedTo });
-      v.manaColors = (this.manaSources(c.controller).find((s) => s.id === id) || {}).colors || null;
-      if (viewer !== c.controller) v.manaColors = null;
+      const src = this.manaSources(c.controller, null, true).find((s) => s.id === id);
+      v.manaColors = src ? src.colors.filter((x) => !src.restricted.includes(x)) : null;
+      v.manaColorsArtifact = src && src.restricted.length ? src.restricted : null;
+      if (v.manaColors && !v.manaColors.length) v.manaColors = null;
+      if (viewer !== c.controller) { v.manaColors = null; v.manaColorsArtifact = null; }
+      if (c.exileAtEnd) v.exileAtEnd = true;
     }
     return v;
   }
@@ -1230,7 +1397,7 @@ class Game {
     let decision = null;
     if (dec) {
       if (dec.player === p) {
-        decision = { kind: dec.kind, n: dec.n, options: dec.options, name: dec.name, slots: dec.slots };
+        decision = { kind: dec.kind, n: dec.n, options: dec.options, name: dec.name, slots: dec.slots, required: dec.required, cost: dec.cost };
         if (dec.kind === 'searchLibrary') { decision.cards = dec.cards.map((id) => this.cardView(id, p)); decision.optional = dec.optional; }
         if (dec.kind === 'scry') decision.cards = dec.cards.map((id) => this.cardView(id, p));
         if (dec.kind === 'blockers') {

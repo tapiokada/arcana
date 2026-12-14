@@ -500,7 +500,7 @@ function renderGame() {
   const permEl = (c) => {
     const mine = c.controller === me;
     const acts = mine ? actionsFor(c.id) : [];
-    const canMana = mine && c.manaColors && !c.tapped && v.priority === me && !dec;
+    const canMana = mine && (c.manaColors || c.manaColorsArtifact) && !c.tapped && v.priority === me && !dec;
     let cls = 'slot';
     if (c.tapped) cls += ' tapped';
     if (attackerIds.has(c.id)) cls += ' attacking';
@@ -511,7 +511,7 @@ function renderGame() {
       if (isTarget(c.id)) { cls += ' targetable'; onclick = () => pickTarget(c.id); }
     } else if (dec && dec.kind === 'attackers') {
       if (dec.options.includes(c.id)) {
-        ui.attackers = ui.attackers || new Set();
+        ui.attackers = ui.attackers || new Set(dec.required || []);
         if (ui.attackers.has(c.id)) cls += ' selected'; else cls += ' can-act';
         onclick = () => { ui.attackers.has(c.id) ? ui.attackers.delete(c.id) : ui.attackers.add(c.id); renderGame(); };
       }
@@ -534,7 +534,8 @@ function renderGame() {
       cls += ' can-act';
       onclick = (ev) => {
         const items = [];
-        if (canMana) for (const col of c.manaColors) items.push([`マナを出す {${col}}`, () => act({ type: 'tapMana', permId: c.id, color: col })]);
+        if (canMana) for (const col of c.manaColors || []) items.push([`マナを出す {${col}}`, () => act({ type: 'tapMana', permId: c.id, color: col })]);
+        if (canMana) for (const col of c.manaColorsArtifact || []) items.push([`マナを出す {${col}}（アーティファクト呪文専用）`, () => act({ type: 'tapMana', permId: c.id, color: col })]);
         for (const a of acts) items.push([`能力を起動: ${a.cost}`, () => startAction(a)]);
         if (items.length === 1) items[0][1](); else showMenu(ev, items);
       };
@@ -546,6 +547,7 @@ function renderGame() {
       c.damage ? h('div', { class: 'dmg' }, `-${c.damage}`) : null,
       c.counters ? h('div', { class: 'ctr' }, `${c.counters > 0 ? '+' : ''}${c.counters}/${c.counters > 0 ? '+' : ''}${c.counters}`) : null,
       c.sick ? h('div', { class: 'sick', title: '召喚酔い' }, '💤') : null,
+      c.exileAtEnd ? h('div', { class: 'ctr', style: 'background:#b0503a', title: '次の終了ステップに追放される' }, '⌛') : null,
       label ? h('div', { class: 'att' }, label) : null);
   };
   const bfHalf = (p) => {
@@ -595,12 +597,18 @@ function renderGame() {
       ? h('div', {}, `👑 ${dec.name}：相手にコントロールを渡すものを1つ選んでください（マナ総量が最も大きいもの）`)
       : h('div', {}, `🎯 対象を選んでください（${i + 1}/${targeting.slots.length}）: `, h('b', {}, curSlot.label || specJa(curSlot.spec))));
     const names = (id) => (id[0] === 'p' ? v.players[+id.slice(1)].name : (v.battlefield.find((c) => c.id === id) || v.stack.map((s) => s.card).find((c) => c && c.id === id) || v.players.flatMap((p) => p.graveyard).find((c) => c.id === id) || { name: id }).name);
-    prompt.append(h('div', { class: 'chips' }, curSlot.options.map((id) => h('button', { onclick: () => pickTarget(id) }, names(id)))));
+    prompt.append(h('div', { class: 'chips' }, curSlot.options.map((id) => h('button', { onclick: () => pickTarget(id) }, names(id))),
+      curSlot.optional ? h('button', { onclick: () => pickTarget(null), style: 'border-style:dashed' }, '選ばない（0体）') : null));
     if (targeting.kind === 'action') buttons.append(h('button', { onclick: () => { S.ui = {}; renderGame(); } }, 'キャンセル'));
   } else if (dec) {
     switch (dec.kind) {
       case 'mulligan': prompt.append('手札をキープしますか？'); break;
       case 'scry': prompt.append(`🔮 占術${dec.n}：ライブラリーの上のカードを確認しています`); break;
+      case 'payWard':
+        prompt.append(`🛡 護法：${dec.name} を打ち消されないために ${dec.cost} を支払いますか？`);
+        buttons.append(h('button', { class: 'primary', onclick: () => act({ type: 'payWard', pay: true }) }, `${dec.cost} を支払う`),
+          h('button', { onclick: () => act({ type: 'payWard', pay: false }) }, '支払わない（打ち消される）'));
+        break;
       case 'searchLibrary': prompt.append(`🔍 ${dec.name}：ライブラリーからカードを1枚選んでください`); break;
       case 'bottom': case 'discard': {
         ui.sel = ui.sel || new Set();
@@ -609,7 +617,8 @@ function renderGame() {
         break;
       }
       case 'attackers': {
-        ui.attackers = ui.attackers || new Set();
+        ui.attackers = ui.attackers || new Set(dec.required || []);
+        if ((dec.required || []).length) prompt.append(h('div', { class: 'muted', style: 'font-size:12px' }, '※ 「可能なら攻撃する」クリーチャーは必ず攻撃に含めてください'));
         prompt.append('⚔ 攻撃するクリーチャーを選んでください');
         buttons.append(
           h('button', { onclick: () => { ui.attackers = new Set(dec.options); renderGame(); } }, '全員'),
@@ -625,7 +634,7 @@ function renderGame() {
       default: break;
     }
   } else if (v.decision && v.decision.kind === 'waiting') {
-    prompt.append(h('span', { class: 'muted' }, { mulligan: '相手がマリガンを検討中…', attackers: '相手が攻撃を選んでいます…', blockers: '相手がブロックを選んでいます…', targets: '相手が対象を選んでいます…', scry: '相手が占術を行っています…', searchLibrary: '相手がライブラリーを探しています…', choosePermanent: '相手がコントロールを渡すものを選んでいます…', discard: '相手がカードを捨てています…', bottom: '相手がカードを選んでいます…' }[v.decision.for] || '相手の選択を待っています…'));
+    prompt.append(h('span', { class: 'muted' }, { mulligan: '相手がマリガンを検討中…', attackers: '相手が攻撃を選んでいます…', blockers: '相手がブロックを選んでいます…', targets: '相手が対象を選んでいます…', scry: '相手が占術を行っています…', payWard: '相手が護法のコストを支払うか選んでいます…', searchLibrary: '相手がライブラリーを探しています…', choosePermanent: '相手がコントロールを渡すものを選んでいます…', discard: '相手がカードを捨てています…', bottom: '相手がカードを選んでいます…' }[v.decision.for] || '相手の選択を待っています…'));
   } else if (v.priority === me) {
     if (v.stack.length) {
       const top = v.stack[v.stack.length - 1];

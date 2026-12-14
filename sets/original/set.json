@@ -2,43 +2,115 @@
   "format": "arcana-set/1",
   "set": {
     "code": "ORG",
-    "name": "オリジナル・プロモ",
-    "version": "1.4.0",
+    "name": "ドラえも○ ― 22世紀の遺産",
+    "version": "2.0.0",
     "author": "プレイヤー作成",
-    "description": "プレイヤーが外部で作成したオリジナルカードを収録するセット。",
+    "description": "原作を象徴するキャラクター・ひみつ道具・名場面を厳選した24枚のミニエキスパンション（固有名詞は伏せ字）。",
     "grant": 1
   },
   "cards": [
     {
-      "id": "ORG-001",
-      "name": "ジャイアニズム",
-      "cost": "{B}{B}{U}{R}",
+      "id": "ORG-005",
+      "name": "野比のび○",
+      "cost": "{1}{W}",
       "types": [
-        "Sorcery"
+        "Creature"
       ],
       "supertypes": [
         "Legendary"
       ],
-      "rarity": "mythic",
+      "subtypes": [
+        "Human",
+        "Citizen"
+      ],
+      "power": 0,
+      "toughness": 1,
+      "rarity": "rare",
+      "keywords": [
+        "defender"
+      ],
       "abilities": [
         {
-          "type": "spell",
+          "type": "activated",
+          "cost": "{T}",
           "effects": [
             {
-              "action": "gain_control",
-              "subject": "each_opponent",
-              "choose": {
-                "kind": "artifact_or_creature",
-                "highestManaValue": true
+              "action": "damage",
+              "amount": 3,
+              "target": {
+                "kind": "creature",
+                "filter": {
+                  "attacking": true
+                }
               }
             }
           ]
         }
       ],
-      "text": "（伝説のソーサリーは、あなたが伝説のクリーチャーをコントロールしているときにのみ唱えられる。）\n各対戦相手はそれぞれ、自分がコントロールしているアーティファクト1つかクリーチャー1体のうち、最もマナ総量が大きいものを1つ選ぶ。あなたはそれらのコントロールを得る。",
-      "flavor": "『気に入った。なら、もうオレのものだ。』",
-      "image": "images/ORG-001.jpg",
-      "imageType": "full"
+      "text": "これでは攻撃できない。\n{T}：攻撃クリーチャー1体を対象とする。これはそれに3点のダメージを与える。"
+    },
+    {
+      "id": "ORG-006",
+      "name": "源静○",
+      "cost": "{1}{W}",
+      "types": [
+        "Creature"
+      ],
+      "supertypes": [
+        "Legendary"
+      ],
+      "subtypes": [
+        "Human",
+        "Citizen"
+      ],
+      "power": 1,
+      "toughness": 3,
+      "rarity": "uncommon",
+      "abilities": [
+        {
+          "type": "activated",
+          "cost": "{T}",
+          "effects": [
+            {
+              "action": "gain_life",
+              "amount": 3
+            }
+          ]
+        }
+      ],
+      "text": "{T}：あなたは3点のライフを得る。"
+    },
+    {
+      "id": "ORG-007",
+      "name": "おばあちゃんの思い出",
+      "cost": "{1}{W}",
+      "types": [
+        "Sorcery"
+      ],
+      "rarity": "common",
+      "abilities": [
+        {
+          "type": "spell",
+          "effects": [
+            {
+              "action": "return_from_graveyard",
+              "target": {
+                "kind": "permanent_card_in_your_graveyard",
+                "filter": {
+                  "maxManaValue": 2
+                }
+              },
+              "to": "battlefield"
+            },
+            {
+              "action": "gain_life",
+              "amount": 3
+            }
+          ]
+        }
+      ],
+      "text": "あなたの墓地にあるマナ総量が2以下のパーマネント・カード1枚を対象とし、それを戦場に戻す。あなたは3点のライフを得る。",
+      "flavor": "「おばあちゃんは、いつでも味方だった。」"
     },
     {
       "id": "ORG-002",
@@ -148,6 +220,443 @@
       "imageType": "full"
     },
     {
+      "id": "ORG-008",
+      "name": "タイムふろし○",
+      "cost": "{1}{U}",
+      "types": [
+        "Instant"
+      ],
+      "rarity": "common",
+      "abilities": [
+        {
+          "type": "spell",
+          "effects": [
+            {
+              "action": "bounce",
+              "target": "nonland_permanent"
+            },
+            {
+              "action": "draw",
+              "amount": 1
+            }
+          ]
+        }
+      ],
+      "text": "土地でないパーマネント1つを対象とし、それをオーナーの手札に戻す。カード1枚を引く。",
+      "flavor": "「古くなったものも、時間を戻せば新品同然。」"
+    },
+    {
+      "id": "ORG-009",
+      "name": "骨川スネ○",
+      "cost": "{1}{B}",
+      "types": [
+        "Creature"
+      ],
+      "supertypes": [
+        "Legendary"
+      ],
+      "subtypes": [
+        "Human",
+        "Noble"
+      ],
+      "power": 1,
+      "toughness": 2,
+      "rarity": "rare",
+      "abilities": [
+        {
+          "type": "triggered",
+          "trigger": "etb",
+          "effects": [
+            {
+              "action": "token",
+              "token": {
+                "name": "宝物",
+                "types": [
+                  "Artifact"
+                ],
+                "subtypes": [
+                  "Treasure"
+                ],
+                "colors": [],
+                "abilities": [
+                  {
+                    "type": "mana",
+                    "produce": [
+                      "any"
+                    ],
+                    "sacrifice": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "type": "static",
+          "affects": "self",
+          "modify": {
+            "keywords": [
+              "hexproof"
+            ]
+          },
+          "condition": {
+            "youControl": {
+              "type": "Creature",
+              "minPower": 4
+            }
+          }
+        }
+      ],
+      "text": "これが戦場に出たとき、宝物・トークン1つを生成する。（それは「{T}, これを生け贄に捧げる：好きな色1色のマナ1点を加える。」を持つアーティファクトである。）\nあなたがパワー4以上のクリーチャーをコントロールしているかぎり、これは呪禁を持つ。"
+    },
+    {
+      "id": "ORG-010",
+      "name": "独裁スイッチ",
+      "cost": "{2}{B}{B}",
+      "types": [
+        "Sorcery"
+      ],
+      "rarity": "rare",
+      "abilities": [
+        {
+          "type": "spell",
+          "effects": [
+            {
+              "action": "exile",
+              "sameName": true,
+              "target": "creature"
+            }
+          ]
+        }
+      ],
+      "text": "クリーチャー1体を対象とする。それと、それと同じ名前を持つ他のすべてのクリーチャーを追放する。",
+      "flavor": "「気に入らない奴がいない世界は、本当に幸せなのか。」"
+    },
+    {
+      "id": "ORG-011",
+      "name": "悪魔のパスポート",
+      "cost": "{2}{B}{B}",
+      "types": [
+        "Artifact"
+      ],
+      "supertypes": [
+        "Legendary"
+      ],
+      "rarity": "rare",
+      "abilities": [
+        {
+          "type": "triggered",
+          "trigger": "cast_spell",
+          "filter": "first_each_turn",
+          "effects": [
+            {
+              "action": "lose_life",
+              "amount": 2,
+              "subject": "you"
+            },
+            {
+              "action": "draw",
+              "amount": 1
+            }
+          ]
+        }
+      ],
+      "text": "あなたが各ターンの最初の呪文を唱えるたび、あなたは2点のライフを失い、カード1枚を引く。",
+      "flavor": "「許されることと、正しいことは違う。」"
+    },
+    {
+      "id": "ORG-012",
+      "name": "剛田○",
+      "cost": "{2}{R}{R}",
+      "types": [
+        "Creature"
+      ],
+      "supertypes": [
+        "Legendary"
+      ],
+      "subtypes": [
+        "Human",
+        "Bard"
+      ],
+      "power": 4,
+      "toughness": 4,
+      "rarity": "mythic",
+      "keywords": [
+        "menace",
+        "must_attack"
+      ],
+      "abilities": [
+        {
+          "type": "triggered",
+          "trigger": "attacks",
+          "effects": [
+            {
+              "action": "pump",
+              "keywords": [
+                "cant_block"
+              ],
+              "target": {
+                "kind": "creature_opponent_controls",
+                "optional": true
+              }
+            }
+          ]
+        }
+      ],
+      "text": "威迫\nこれは可能なら各戦闘で攻撃する。\nこれが攻撃するたび、防御プレイヤーがコントロールしている他のクリーチャー最大1体を対象とする。このターン、それではブロックできない。"
+    },
+    {
+      "id": "ORG-013",
+      "name": "空気砲",
+      "cost": "{R}",
+      "types": [
+        "Instant"
+      ],
+      "rarity": "common",
+      "abilities": [
+        {
+          "type": "spell",
+          "effects": [
+            {
+              "action": "damage",
+              "amount": 3,
+              "target": "any"
+            }
+          ]
+        }
+      ],
+      "text": "クリーチャー1体かプレイヤー1人を対象とする。空気砲はそれに3点のダメージを与える。",
+      "flavor": "「ドカン！」"
+    },
+    {
+      "id": "ORG-014",
+      "name": "ネズミだ！",
+      "cost": "{1}{R}",
+      "types": [
+        "Instant"
+      ],
+      "rarity": "uncommon",
+      "abilities": [
+        {
+          "type": "spell",
+          "effects": [
+            {
+              "action": "token",
+              "amount": 2,
+              "token": {
+                "name": "ネズミ",
+                "power": 1,
+                "toughness": 1,
+                "colors": [
+                  "R"
+                ],
+                "subtypes": [
+                  "Rat"
+                ],
+                "keywords": [
+                  "haste"
+                ],
+                "exileAtEndStep": true
+              }
+            }
+          ]
+        }
+      ],
+      "text": "速攻を持つ赤の1/1のネズミ・クリーチャー・トークン2体を生成する。次の終了ステップの開始時に、それらを追放する。",
+      "flavor": "「万能のロボットにも、致命的な弱点があった。」"
+    },
+    {
+      "id": "ORG-015",
+      "name": "ピー○",
+      "cost": "{1}{G}",
+      "types": [
+        "Creature"
+      ],
+      "supertypes": [
+        "Legendary"
+      ],
+      "subtypes": [
+        "Dinosaur"
+      ],
+      "power": 1,
+      "toughness": 1,
+      "rarity": "rare",
+      "abilities": [
+        {
+          "type": "triggered",
+          "trigger": "landfall",
+          "effects": [
+            {
+              "action": "counters",
+              "amount": 1,
+              "subject": "self"
+            }
+          ]
+        },
+        {
+          "type": "static",
+          "affects": "self",
+          "modify": {
+            "keywords": [
+              "trample"
+            ]
+          },
+          "condition": {
+            "selfPowerAtLeast": 4
+          }
+        }
+      ],
+      "text": "上陸 ― 土地1つがあなたのコントロール下で戦場に出るたび、これの上に＋1/＋1カウンター1個を置く。\nこれのパワーが4以上であるかぎり、これはトランプルを持つ。"
+    },
+    {
+      "id": "ORG-016",
+      "name": "ビッグライト",
+      "cost": "{G}",
+      "types": [
+        "Instant"
+      ],
+      "rarity": "common",
+      "abilities": [
+        {
+          "type": "spell",
+          "effects": [
+            {
+              "action": "pump",
+              "power": 3,
+              "toughness": 3,
+              "keywords": [
+                "trample"
+              ],
+              "target": "creature"
+            }
+          ]
+        }
+      ],
+      "text": "クリーチャー1体を対象とする。ターン終了時まで、それは＋3/＋3の修整を受けるとともにトランプルを得る。"
+    },
+    {
+      "id": "ORG-017",
+      "name": "バイバ○ン",
+      "cost": "{2}{G}",
+      "types": [
+        "Enchantment"
+      ],
+      "rarity": "rare",
+      "abilities": [
+        {
+          "type": "triggered",
+          "trigger": "etb",
+          "effects": [
+            {
+              "action": "token",
+              "token": {
+                "name": "食物",
+                "types": [
+                  "Artifact"
+                ],
+                "subtypes": [
+                  "Food"
+                ],
+                "colors": [],
+                "abilities": [
+                  {
+                    "type": "activated",
+                    "cost": "{2},{T},sacrifice",
+                    "effects": [
+                      {
+                        "action": "gain_life",
+                        "amount": 3
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "type": "triggered",
+          "trigger": "upkeep",
+          "effects": [
+            {
+              "action": "token",
+              "token": {
+                "name": "食物",
+                "types": [
+                  "Artifact"
+                ],
+                "subtypes": [
+                  "Food"
+                ],
+                "colors": [],
+                "abilities": [
+                  {
+                    "type": "activated",
+                    "cost": "{2},{T},sacrifice",
+                    "effects": [
+                      {
+                        "action": "gain_life",
+                        "amount": 3
+                      }
+                    ]
+                  }
+                ]
+              },
+              "amount": {
+                "countYouControl": {
+                  "subtype": "Food"
+                }
+              }
+            },
+            {
+              "action": "lose_game",
+              "subject": "you",
+              "condition": {
+                "youControl": {
+                  "subtype": "Food",
+                  "min": 20
+                }
+              },
+              "message": "食物が20個を超えた。バイバ○ンの効果でゲームに敗北した"
+            }
+          ]
+        }
+      ],
+      "text": "これが戦場に出たとき、食物・トークン1つを生成する。（それは「{2}, {T}, これを生け贄に捧げる：あなたは3点のライフを得る。」を持つアーティファクトである。）\nあなたのアップキープの開始時に、あなたがコントロールしている食物1つにつき、食物・トークン1つを生成する。その後、あなたが20個以上の食物をコントロールしている場合、あなたはこのゲームに敗北する。",
+      "flavor": "「食べきれなかったことが、すべての始まりだった。」"
+    },
+    {
+      "id": "ORG-001",
+      "name": "ジャイアニズム",
+      "cost": "{B}{B}{U}{R}",
+      "types": [
+        "Sorcery"
+      ],
+      "supertypes": [
+        "Legendary"
+      ],
+      "rarity": "mythic",
+      "abilities": [
+        {
+          "type": "spell",
+          "effects": [
+            {
+              "action": "gain_control",
+              "subject": "each_opponent",
+              "choose": {
+                "kind": "artifact_or_creature",
+                "highestManaValue": true
+              }
+            }
+          ]
+        }
+      ],
+      "text": "（伝説のソーサリーは、あなたが伝説のクリーチャーをコントロールしているときにのみ唱えられる。）\n各対戦相手はそれぞれ、自分がコントロールしているアーティファクト1つかクリーチャー1体のうち、最もマナ総量が大きいものを1つ選ぶ。あなたはそれらのコントロールを得る。",
+      "flavor": "『気に入った。なら、もうオレのものだ。』",
+      "image": "images/ORG-001.jpg",
+      "imageType": "full"
+    },
+    {
       "id": "ORG-004",
       "name": "ジャイアント・リサイタル",
       "cost": "{6}{B}{R}{R}",
@@ -173,6 +682,223 @@
       "flavor": "『オレの歌は、世界を黙らせる。』",
       "image": "images/ORG-004.jpg",
       "imageType": "full"
+    },
+    {
+      "id": "ORG-018",
+      "name": "ドラ○",
+      "cost": "{2}{W}{U}",
+      "types": [
+        "Artifact",
+        "Creature"
+      ],
+      "supertypes": [
+        "Legendary"
+      ],
+      "power": 3,
+      "toughness": 4,
+      "rarity": "mythic",
+      "keywords": [
+        "vigilance"
+      ],
+      "abilities": [
+        {
+          "type": "static",
+          "affects": "other_artifacts_you_control",
+          "modify": {
+            "ward": "{2}"
+          }
+        },
+        {
+          "type": "activated",
+          "cost": "{T}",
+          "targetCost": true,
+          "effects": [
+            {
+              "action": "untap",
+              "target": {
+                "kind": "artifact_you_control",
+                "filter": {
+                  "other": true
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "text": "警戒\nあなたがコントロールしている他のアーティファクトは護法{2}を持つ。（それが対戦相手のコントロールする呪文や能力の対象になるたび、その呪文や能力のコントローラーが{2}を支払わないかぎり、それを打ち消す。）\n{T}, 対象のマナ・コストを支払う：あなたがコントロールしている他のアーティファクト1つを対象とし、それをアンタップする。"
+    },
+    {
+      "id": "ORG-019",
+      "name": "タケコプ○ー",
+      "cost": "{1}",
+      "types": [
+        "Artifact"
+      ],
+      "subtypes": [
+        "Equipment"
+      ],
+      "rarity": "common",
+      "abilities": [
+        {
+          "type": "static",
+          "affects": "attached",
+          "modify": {
+            "keywords": [
+              "flying"
+            ]
+          }
+        },
+        {
+          "type": "activated",
+          "cost": "{1}",
+          "speed": "sorcery",
+          "effects": [
+            {
+              "action": "attach",
+              "target": "creature_you_control"
+            }
+          ]
+        }
+      ],
+      "text": "装備しているクリーチャーは飛行を持つ。\n装備{1}（{1}：あなたがコントロールしているクリーチャー1体を対象とし、それにつける。装備はソーサリーとしてのみ行う。）"
+    },
+    {
+      "id": "ORG-020",
+      "name": "どこでもド○",
+      "cost": "{3}",
+      "types": [
+        "Artifact"
+      ],
+      "rarity": "uncommon",
+      "abilities": [
+        {
+          "type": "activated",
+          "cost": "{2},{T}",
+          "effects": [
+            {
+              "action": "pump",
+              "keywords": [
+                "unblockable"
+              ],
+              "target": "creature_you_control"
+            }
+          ]
+        }
+      ],
+      "text": "{2}, {T}：あなたがコントロールしているクリーチャー1体を対象とする。このターン、それはブロックされない。"
+    },
+    {
+      "id": "ORG-021",
+      "name": "タイムマシン",
+      "cost": "{6}",
+      "types": [
+        "Artifact"
+      ],
+      "supertypes": [
+        "Legendary"
+      ],
+      "rarity": "mythic",
+      "abilities": [
+        {
+          "type": "activated",
+          "cost": "{5},{T}",
+          "effects": [
+            {
+              "action": "extra_turn"
+            },
+            {
+              "action": "skip_next_untap",
+              "subject": "self"
+            }
+          ]
+        }
+      ],
+      "text": "{5}, {T}：このターンに続いて追加の1ターンを行う。これはあなたの次のアンタップ・ステップにアンタップしない。"
+    },
+    {
+      "id": "ORG-022",
+      "name": "いつもの空き地",
+      "types": [
+        "Land"
+      ],
+      "rarity": "common",
+      "abilities": [
+        {
+          "type": "triggered",
+          "trigger": "etb",
+          "effects": [
+            {
+              "action": "tap",
+              "subject": "self"
+            }
+          ]
+        },
+        {
+          "type": "mana",
+          "produce": [
+            "W",
+            "R"
+          ]
+        }
+      ],
+      "text": "これはタップ状態で戦場に出る。\n{T}：{W}か{R}を加える。"
+    },
+    {
+      "id": "ORG-023",
+      "name": "のび○の部屋",
+      "types": [
+        "Land"
+      ],
+      "rarity": "common",
+      "abilities": [
+        {
+          "type": "triggered",
+          "trigger": "etb",
+          "effects": [
+            {
+              "action": "tap",
+              "subject": "self",
+              "condition": {
+                "youControlNone": {
+                  "type": "Artifact"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "mana",
+          "produce": [
+            "W",
+            "U"
+          ]
+        }
+      ],
+      "text": "あなたがアーティファクトをコントロールしていないかぎり、これはタップ状態で戦場に出る。\n{T}：{W}か{U}を加える。"
+    },
+    {
+      "id": "ORG-024",
+      "name": "22世紀の未来都市",
+      "types": [
+        "Land"
+      ],
+      "rarity": "uncommon",
+      "abilities": [
+        {
+          "type": "mana",
+          "produce": [
+            "C"
+          ]
+        },
+        {
+          "type": "mana",
+          "produce": [
+            "any"
+          ],
+          "onlyFor": "Artifact"
+        }
+      ],
+      "text": "{T}：{C}を加える。\n{T}：好きな色1色のマナ1点を加える。このマナはアーティファクト呪文を唱えるためにしか支払えない。"
     }
   ]
 }
