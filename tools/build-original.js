@@ -4,6 +4,7 @@
 // 実行: node tools/build-original.js
 const fs = require('fs');
 const path = require('path');
+const { render } = require('./art-org');
 
 const dir = path.join(__dirname, '..', 'sets', 'original');
 const prev = JSON.parse(fs.readFileSync(path.join(dir, 'set.json'), 'utf8'));
@@ -14,8 +15,22 @@ const FOOD = { name: '食物', types: ['Artifact'], subtypes: ['Food'], colors: 
 const RAT = { name: 'ネズミ', power: 1, toughness: 1, colors: ['R'], subtypes: ['Rat'], keywords: ['haste'], exileAtEndStep: true };
 const etbTapped = (condition) => ({ type: 'triggered', trigger: 'etb', effects: [{ action: 'tap', subject: 'self', ...(condition ? { condition } : {}) }] });
 
-// 画像があるカードは、そのファイルを使う（まだないものは image なし＝仮の絵柄）
-const img = (id) => (fs.existsSync(path.join(dir, 'images', `${id}.jpg`)) ? { image: `images/${id}.jpg`, imageType: 'full' } : {});
+// 画像があるカード（images/ORG-xxx.jpg、カード全面の画像）は、そのファイルを使う
+const userImage = (id) => fs.existsSync(path.join(dir, 'images', `${id}.jpg`));
+const img = (id) => (userImage(id) ? { image: `images/${id}.jpg`, imageType: 'full' } : {});
+
+// 画像がまだないカードの仮イラスト: [背景, 主題]（原作のキャラクターは描かず、能力を表すモチーフで描き分ける）
+const ART = {
+  'ORG-005': ['meadow', 'bullseye'], 'ORG-006': ['glade', 'healingSpring'], 'ORG-007': ['dusk', 'oldPhoto'],
+  'ORG-008': ['night', 'clockCloth'],
+  'ORG-009': ['castle', 'coinChest'], 'ORG-010': ['storm', 'bigRedButton'], 'ORG-011': ['crypt', 'devilPassport'],
+  'ORG-012': ['town', 'micWaves'], 'ORG-013': ['town', 'airBlast'], 'ORG-014': ['room', 'ratPair'],
+  'ORG-015': ['forest', 'babyDino'], 'ORG-016': ['town', 'growBeam'], 'ORG-017': ['room', 'sweetPile'],
+  'ORG-018': ['future', 'gearWard'],
+  'ORG-019': ['sky', 'rotorCap'], 'ORG-020': ['meadow', 'doorPortal'], 'ORG-021': ['future', 'timeVortex'],
+  'ORG-022': ['town', 'vacantLot'], 'ORG-023': ['room', 'studyRoom'], 'ORG-024': ['future', 'skyCity'],
+};
+const LAND_COLOR = { 'ORG-022': 'W', 'ORG-023': 'U' };
 
 const cards = [
   // ===== 白：友情・家族・勇気 =====
@@ -122,6 +137,20 @@ const cards = [
     abilities: [{ type: 'mana', produce: ['C'] }, { type: 'mana', produce: ['any'], onlyFor: 'Artifact' }],
     text: '{T}：{C}を加える。\n{T}：好きな色1色のマナ1点を加える。このマナはアーティファクト呪文を唱えるためにしか支払えない。' },
 ].map((c) => ({ ...c, ...(c.image ? {} : img(c.id)) }));
+
+// 仮イラストを SVG で書き出す（npm run build-sets で JPEG に焼き込まれる）
+const usedMotif = new Map();
+for (const c of cards) {
+  if (c.image) continue;
+  const a = ART[c.id];
+  if (!a) throw new Error(`絵柄の指定がありません: ${c.id} ${c.name}`);
+  if (usedMotif.has(a[1])) throw new Error(`主題 "${a[1]}" が重複しています`);
+  usedMotif.set(a[1], c.id);
+  const color = ((c.cost || '').match(/[WUBRG]/) || [])[0] || LAND_COLOR[c.id] || 'C';
+  c.image = `images/${c.id}.gen.svg`;
+  c.imageType = 'art';
+  fs.writeFileSync(path.join(dir, c.image), render({ scene: a[0], motif: a[1], color }));
+}
 
 const set = {
   format: 'arcana-set/1',
