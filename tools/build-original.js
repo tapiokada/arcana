@@ -21,6 +21,7 @@ const userImage = (id) => fs.existsSync(path.join(dir, 'images', `${id}.jpg`)) |
 // 標準（ORG-006 と同じ）と空欄の位置が違う枠つき画像は、ここで位置（画像に対する %）を指定する
 const FRAME_LAYOUT = {
   'ORG-009': { name: [5.6, 4.1, 4.6, 4.7], type: [5.8, 62.2, 5.2, 4], text: [6.6, 67.2, 6.2, 11.6], pt: [4.2, 6.4, 15.6, 4.6] },
+  'ORG-012': { name: [4.8, 4.1, 4.8, 5], type: [4.8, 61.9, 4.6, 4.7], text: [5.4, 67.9, 5.4, 10.6], pt: [3.3, 4.2, 19.6, 5.9] },
 };
 const img = (id) => (fs.existsSync(path.join(dir, 'images', `${id}.frame.jpg`)) ? { image: `images/${id}.frame.jpg`, imageType: 'frame', ...(FRAME_LAYOUT[id] ? { frameLayout: FRAME_LAYOUT[id] } : {}) }
   : fs.existsSync(path.join(dir, 'images', `${id}.jpg`)) ? { image: `images/${id}.jpg`, imageType: 'full' } : {});
