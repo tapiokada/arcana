@@ -41,6 +41,7 @@ class Game {
       stops: new Set(p.stops || DEFAULT_STOPS),
     }));
     this.battlefield = [];
+    this.phasedOut = []; // フェイズ・アウト中のパーマネント（存在しないものとして扱う）
     this.stack = [];
     this.log = [];
     this.turn = 0;
@@ -144,6 +145,7 @@ class Game {
   // ---------- 領域移動 ----------
   zoneList(c) {
     if (c.zone === 'battlefield') return this.battlefield;
+    if (c.zone === 'phased') return this.phasedOut;
     if (c.zone === 'stack') return null;
     return this.players[c.owner][c.zone];
   }
@@ -1044,11 +1046,60 @@ class Game {
   }
 
   // ---------- 状況起因処理 ----------
+  /**
+   * phase_out_while 能力: 条件を満たす間はフェイズ・アウト（戦場から取り除かれ、存在しないものとして扱う）。
+   * 条件が満たされなくなると、タップ状態・カウンター・つけられたカードなど元の状態のまま戻る。
+   */
+  updatePhasing() {
+    const phaseRule = (c) => this.def(c).abilities.find((a) => a.type === 'phase_out_while');
+    const conditionMet = (rule) => {
+      const sub = rule.condition && rule.condition.creatureSubtypeOnBattlefield;
+      return !!sub && this.battlefield.some((id) => {
+        const x = this.cards[id];
+        return this.isCreature(x) && this.def(x).subtypes.includes(sub);
+      });
+    };
+    let changed = false;
+    // フェイズ・アウト（つけられているオーラ・装備品も一緒に）
+    for (const id of [...this.battlefield]) {
+      const c = this.cards[id];
+      if (!c || c.zone !== 'battlefield') continue;
+      const rule = phaseRule(c);
+      if (!rule || !conditionMet(rule)) continue;
+      const group = [id, ...this.battlefield.filter((x) => this.cards[x].attachedTo === id)];
+      for (const gid of group) {
+        this.battlefield.splice(this.battlefield.indexOf(gid), 1);
+        this.cards[gid].zone = 'phased';
+        this.cards[gid].phasedWith = id;
+        this.phasedOut.push(gid);
+      }
+      if (this.combat) this.combat.attackers = this.combat.attackers.filter((a) => a.id !== id);
+      this.addLog(`${this.name(id)} は戦場から取り除かれた（フェイズ・アウト）`);
+      changed = true;
+    }
+    // フェイズ・イン
+    for (const id of [...this.phasedOut]) {
+      const c = this.cards[id];
+      if (!c || c.phasedWith !== id) continue;
+      const rule = phaseRule(c);
+      if (rule && conditionMet(rule)) continue;
+      for (const gid of this.phasedOut.filter((x) => this.cards[x].phasedWith === id)) {
+        this.phasedOut.splice(this.phasedOut.indexOf(gid), 1);
+        this.cards[gid].zone = 'battlefield';
+        delete this.cards[gid].phasedWith;
+        this.battlefield.push(gid);
+      }
+      this.addLog(`${this.name(id)} が戦場に戻った（フェイズ・イン）`);
+      changed = true;
+    }
+    return changed;
+  }
+
   checkSBA() {
     let changed = true;
     let guard = 0;
     while (changed && guard++ < 50) {
-      changed = false;
+      changed = this.updatePhasing();
       for (const p of this.players) {
         if (!p.lost && (p.life <= 0 || p.drewFromEmpty)) {
           p.lost = true;
@@ -1202,6 +1253,7 @@ class Game {
         hand: pl.index === p ? pl.hand.map((id) => this.cardView(id, p)) : null,
         graveyard: pl.graveyard.map((id) => this.cardView(id, p)),
         exile: pl.exile.map((id) => this.cardView(id, p)),
+        phased: this.phasedOut.filter((id) => this.cards[id].controller === pl.index).map((id) => this.cardView(id, p)),
         pool: pl.pool, landsPlayed: pl.landsPlayed, mulligans: pl.mulligans,
       })),
       battlefield: this.battlefield.map((id) => this.cardView(id, p)),

@@ -234,4 +234,43 @@ test('ジャイアント・リサイタル: 土地も含めすべてのパーマ
   assert.ok(g.players[0].graveyard.some((id) => g.name(id) === 'ジャイアント・リサイタル'));
 });
 
+test('ドラえも○: ネズミが戦場にいる間はフェイズ・アウトし、いなくなると元の状態で戻る', () => {
+  const { g, ids } = setup({ hand: ['雷撃の矢'], bf0: [...lands('U', 3), '山', 'ドラえも○'], bf1: [] });
+  const dora = ids.bf0[4];
+  g.cards[dora].counters = 2; g.cards[dora].tapped = true;
+  // 相手のネズミが出る
+  const rat = g.newCard({ defId: Object.values(defs).find((d) => d.name === '腐肉喰らいの鼠').id, owner: 1, zone: 'battlefield' });
+  g.battlefield.push(rat.id); g.run();
+  assert.ok(!g.battlefield.includes(dora), '戦場から取り除かれる');
+  assert.strictEqual(g.cards[dora].zone, 'phased');
+  assert.ok(!g.legalActions(0).some((a) => a.permId === dora), '能力も起動できない');
+  assert.ok(!g.targetOptions('creature', 0).includes(dora), '対象にもならない');
+  assert.strictEqual(g.view(0).players[0].phased[0].name, 'ドラえも○', 'ビューに退避中として出る');
+  // ネズミを倒すと戻る
+  assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[0], targets: [rat.id] }).ok);
+  resolve(g);
+  assert.ok(g.battlefield.includes(dora), '戦場に戻る');
+  assert.strictEqual(g.cards[dora].counters, 2, 'カウンターはそのまま');
+  assert.ok(g.cards[dora].tapped, 'タップ状態もそのまま');
+});
+
+test('ドラえも○: 自分のネズミでも取り除かれ、ネズミがいる間に出してもすぐ取り除かれる', () => {
+  const { g, ids } = setup({ hand: ['ドラえも○'], bf0: [...lands('U', 6), '腐肉喰らいの鼠'] });
+  assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[0] }).ok);
+  resolve(g);
+  assert.ok(g.phasedOut.some((id) => g.name(id) === 'ドラえも○'));
+  assert.ok(!g.battlefield.some((id) => g.name(id) === 'ドラえも○'));
+});
+
+test('フェイズ・アウト中は全体除去でも破壊されない', () => {
+  const br = ['沼', '山', '山', '山', '山', '山', '山', '山', '山'];
+  const { g, ids } = setup({ hand: ['ジャイアント・リサイタル'], bf0: [...br, '冥府の王ヴァルゴス', 'ドラえも○'], bf1: ['腐肉喰らいの鼠'] });
+  const dora = ids.bf0[10];
+  g.run();
+  assert.strictEqual(g.cards[dora].zone, 'phased');
+  assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[0] }).ok);
+  resolve(g);
+  assert.ok(g.battlefield.includes(dora), 'ネズミが破壊されたので戻ってきて生き残る');
+});
+
 console.log(results.join('\n'));

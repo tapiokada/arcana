@@ -207,6 +207,7 @@ function autoText(d) {
       const m = a.modify;
       lines.push(`${af}は${m.power !== undefined || m.toughness !== undefined ? `${m.power >= 0 ? '+' : ''}${m.power || 0}/${m.toughness >= 0 ? '+' : ''}${m.toughness || 0}の修整を受ける` : ''}${m.keywords ? (m.power !== undefined ? 'とともに' : '') + m.keywords.map((k) => KEYWORD_JA[k] || k).join('・') + 'を持つ' : ''}。`);
     }
+    if (a.type === 'phase_out_while' && a.condition) lines.push(`クリーチャー・タイプ「${a.condition.creatureSubtypeOnBattlefield}」を持つクリーチャーが戦場にいる間、これは戦場から取り除かれる（フェイズ・アウト）。`);
     if (a.type === 'mana' && !d.subtypes.some((s) => BASIC_LAND_MANA[s])) lines.push(`{T}：${a.produce.includes('any') ? '好きな色1色のマナ1点' : a.produce.map((c) => `{${c}}`).join('か')}を加える。`);
   }
   return lines.join('\n');
@@ -273,7 +274,8 @@ function validateSet(json, fileExists = () => true) {
     checkEffects(c.effects, '');
     arr(c.abilities).forEach((a, j) => {
       const w = `abilities[${j}]`;
-      if (!['spell', 'triggered', 'activated', 'static', 'mana'].includes(a.type)) errors.push(`${at} ${w}: 未対応の type "${a.type}"`);
+      if (a.type === 'phase_out_while' && !(a.condition && typeof a.condition.creatureSubtypeOnBattlefield === 'string')) errors.push(`${at} ${w}: phase_out_while には condition.creatureSubtypeOnBattlefield が必要です`);
+      if (!['spell', 'triggered', 'activated', 'static', 'mana', 'phase_out_while'].includes(a.type)) errors.push(`${at} ${w}: 未対応の type "${a.type}"`);
       if (a.type === 'triggered' && !TRIGGERS.includes(a.trigger)) errors.push(`${at} ${w}: 未対応の trigger "${a.trigger}"`);
       if (a.type === 'triggered' && a.filter !== undefined && !['noncreature', 'yours', 'opponents'].includes(a.filter)) errors.push(`${at} ${w}: 未対応の filter "${a.filter}"`);
       if (a.type === 'activated') { try { parseActivationCost(a.cost); } catch (e) { errors.push(`${at} ${w}: ${e.message}`); } }

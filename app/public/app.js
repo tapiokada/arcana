@@ -578,6 +578,7 @@ function renderGame() {
       h('span', { class: 'muted' }, `ライブラリー ${pl.libraryCount}`),
       h('span', { class: 'z', onclick: (e) => { e.stopPropagation(); zoneModal(`${pl.name} の墓地`, pl.graveyard); } }, `墓地 ${pl.graveyard.length}`),
       pl.exile.length ? h('span', { class: 'z', onclick: (e) => { e.stopPropagation(); zoneModal(`${pl.name} の追放領域`, pl.exile); } }, `追放 ${pl.exile.length}`) : null,
+      (pl.phased || []).length ? h('span', { class: 'z', style: 'color:#ffcf6a', title: '戦場から一時的に取り除かれています（条件が終わると戻ります）', onclick: (e) => { e.stopPropagation(); zoneModal(`${pl.name} のフェイズ・アウト中のカード`, pl.phased); } }, `🐭 退避中 ${pl.phased.map((c) => c.name).join('・')}`) : null,
       pool ? h('span', { class: 'pool', html: 'マナ: ' + pool }) : null,
       p === op ? h('div', { class: 'opp-hand' }, Array.from({ length: Math.min(pl.handCount, 12) }, () => h('div', { class: 'card-back' }))) : null);
   };
