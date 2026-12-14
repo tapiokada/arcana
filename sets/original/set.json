@@ -309,7 +309,7 @@
       ],
       "text": "土地でないパーマネント1つを対象とし、それをオーナーの手札に戻す。カード1枚を引く。",
       "flavor": "「古くなったものも、時間を戻せば新品同然。」",
-      "image": "images/ORG-008.gen.jpg",
+      "image": "images/ORG-008.art.jpg",
       "imageType": "art"
     },
     {
@@ -427,7 +427,7 @@
       ],
       "text": "クリーチャー1体を対象とする。それと、それと同じ名前を持つ他のすべてのクリーチャーを追放する。",
       "flavor": "「気に入らない奴がいない世界は、本当に幸せなのか。」",
-      "image": "images/ORG-010.gen.jpg",
+      "image": "images/ORG-010.art.jpg",
       "imageType": "art"
     },
     {
@@ -461,7 +461,7 @@
       ],
       "text": "あなたが各ターンの最初の呪文を唱えるたび、あなたは2点のライフを失い、カード1枚を引く。",
       "flavor": "「許されることと、正しいことは違う。」",
-      "image": "images/ORG-011.gen.jpg",
+      "image": "images/ORG-011.art.jpg",
       "imageType": "art"
     },
     {
@@ -556,7 +556,7 @@
       ],
       "text": "クリーチャー1体かプレイヤー1人を対象とする。空気砲はそれに3点のダメージを与える。",
       "flavor": "「ドカン！」",
-      "image": "images/ORG-013.gen.jpg",
+      "image": "images/ORG-013.art.jpg",
       "imageType": "art"
     },
     {
@@ -595,7 +595,7 @@
       ],
       "text": "速攻を持つ赤の1/1のネズミ・クリーチャー・トークン2体を生成する。次の終了ステップの開始時に、それらを追放する。",
       "flavor": "「万能のロボットにも、致命的な弱点があった。」",
-      "image": "images/ORG-014.gen.jpg",
+      "image": "images/ORG-014.art.jpg",
       "imageType": "art"
     },
     {
@@ -695,7 +695,8 @@
         }
       ],
       "text": "クリーチャー1体を対象とする。ターン終了時まで、それは＋3/＋3の修整を受けるとともにトランプルを得る。",
-      "image": "images/ORG-016.gen.jpg",
+      "flavor": "「大きいことは、いいことだ。たぶん。」",
+      "image": "images/ORG-016.art.jpg",
       "imageType": "art"
     },
     {
@@ -788,7 +789,7 @@
       ],
       "text": "これが戦場に出たとき、食物・トークン1つを生成する。（それは「{2}, {T}, これを生け贄に捧げる：あなたは3点のライフを得る。」を持つアーティファクトである。）\nあなたのアップキープの開始時に、あなたがコントロールしている食物1つにつき、食物・トークン1つを生成する。その後、あなたが20個以上の食物をコントロールしている場合、あなたはこのゲームに敗北する。",
       "flavor": "「食べきれなかったことが、すべての始まりだった。」",
-      "image": "images/ORG-017.gen.jpg",
+      "image": "images/ORG-017.art.jpg",
       "imageType": "art"
     },
     {
@@ -960,7 +961,7 @@
         }
       ],
       "text": "装備しているクリーチャーは飛行を持つ。\n装備{1}（{1}：あなたがコントロールしているクリーチャー1体を対象とし、それにつける。装備はソーサリーとしてのみ行う。）",
-      "image": "images/ORG-019.gen.jpg",
+      "image": "images/ORG-019.art.jpg",
       "imageType": "art"
     },
     {
@@ -987,7 +988,7 @@
         }
       ],
       "text": "{2}, {T}：あなたがコントロールしているクリーチャー1体を対象とする。このターン、それはブロックされない。",
-      "image": "images/ORG-020.gen.jpg",
+      "image": "images/ORG-020.art.jpg",
       "imageType": "art"
     },
     {
@@ -1047,7 +1048,7 @@
         }
       ],
       "text": "これはタップ状態で戦場に出る。\n{T}：{W}か{R}を加える。",
-      "image": "images/ORG-022.gen.jpg",
+      "image": "images/ORG-022.art.jpg",
       "imageType": "art"
     },
     {
@@ -1082,7 +1083,7 @@
         }
       ],
       "text": "あなたがアーティファクトをコントロールしていないかぎり、これはタップ状態で戦場に出る。\n{T}：{W}か{U}を加える。",
-      "image": "images/ORG-023.gen.jpg",
+      "image": "images/ORG-023.art.jpg",
       "imageType": "art"
     },
     {
@@ -1108,7 +1109,7 @@
         }
       ],
       "text": "{T}：{C}を加える。\n{T}：好きな色1色のマナ1点を加える。このマナはアーティファクト呪文を唱えるためにしか支払えない。",
-      "image": "images/ORG-024.gen.jpg",
+      "image": "images/ORG-024.art.jpg",
       "imageType": "art"
     }
   ]

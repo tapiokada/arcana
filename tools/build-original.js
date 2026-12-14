@@ -113,7 +113,8 @@ const cards = [
     flavor: '『ずっと、いっしょにいよう！』' },
   { id: 'ORG-016', name: 'ビッグライト', cost: '{G}', types: ['Instant'], rarity: 'common',
     abilities: [{ type: 'spell', effects: [{ action: 'pump', power: 3, toughness: 3, keywords: ['trample'], target: 'creature' }] }],
-    text: 'クリーチャー1体を対象とする。ターン終了時まで、それは＋3/＋3の修整を受けるとともにトランプルを得る。' },
+    text: 'クリーチャー1体を対象とする。ターン終了時まで、それは＋3/＋3の修整を受けるとともにトランプルを得る。',
+    flavor: '「大きいことは、いいことだ。たぶん。」' },
   { id: 'ORG-017', name: 'バイバ○ン', cost: '{2}{G}', types: ['Enchantment'], rarity: 'rare',
     abilities: [
       { type: 'triggered', trigger: 'etb', effects: [{ action: 'token', token: FOOD }] },
