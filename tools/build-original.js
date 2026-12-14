@@ -17,7 +17,8 @@ const etbTapped = (condition) => ({ type: 'triggered', trigger: 'etb', effects: 
 
 // 画像があるカード（images/ORG-xxx.jpg、カード全面の画像）は、そのファイルを使う
 // images/ORG-xxx.frame.jpg（文字の入っていない枠つき画像）は、アプリが文字を重ねて表示する
-const userImage = (id) => fs.existsSync(path.join(dir, 'images', `${id}.jpg`)) || fs.existsSync(path.join(dir, 'images', `${id}.frame.jpg`));
+// images/ORG-xxx.art.jpg（絵だけの画像）は、アプリが描く枠の絵の欄に入れる
+const userImage = (id) => ['jpg', 'frame.jpg', 'art.jpg'].some((ext) => fs.existsSync(path.join(dir, 'images', `${id}.${ext}`)));
 // 標準（ORG-006 と同じ）と空欄の位置が違う枠つき画像は、ここで位置（画像に対する %）を指定する
 const FRAME_LAYOUT = {
   'ORG-005': { name: [4.6, 3.6, 4.6, 5.2], type: [4.6, 61.5, 12, 4.6], text: [6, 67.9, 6.2, 10.3], pt: [3.2, 4.1, 17.6, 5.8] },
@@ -27,7 +28,8 @@ const FRAME_LAYOUT = {
   'ORG-018': { name: [4.8, 5.1, 4.8, 6.2], type: [4.6, 61.9, 4.4, 5.9], text: [6.4, 69.2, 6.3, 7.8], pt: [2.7, 2.3, 20.2, 5.3] },
 };
 const img = (id) => (fs.existsSync(path.join(dir, 'images', `${id}.frame.jpg`)) ? { image: `images/${id}.frame.jpg`, imageType: 'frame', ...(FRAME_LAYOUT[id] ? { frameLayout: FRAME_LAYOUT[id] } : {}) }
-  : fs.existsSync(path.join(dir, 'images', `${id}.jpg`)) ? { image: `images/${id}.jpg`, imageType: 'full' } : {});
+  : fs.existsSync(path.join(dir, 'images', `${id}.jpg`)) ? { image: `images/${id}.jpg`, imageType: 'full' }
+  : fs.existsSync(path.join(dir, 'images', `${id}.art.jpg`)) ? { image: `images/${id}.art.jpg`, imageType: 'art' } : {});
 
 // 画像がまだないカードの仮イラスト: [背景, 主題]（原作のキャラクターは描かず、能力を表すモチーフで描き分ける）
 const ART = {
