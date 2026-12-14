@@ -20,6 +20,7 @@ const etbTapped = (condition) => ({ type: 'triggered', trigger: 'etb', effects: 
 const userImage = (id) => fs.existsSync(path.join(dir, 'images', `${id}.jpg`)) || fs.existsSync(path.join(dir, 'images', `${id}.frame.jpg`));
 // 標準（ORG-006 と同じ）と空欄の位置が違う枠つき画像は、ここで位置（画像に対する %）を指定する
 const FRAME_LAYOUT = {
+  'ORG-005': { name: [4.6, 3.6, 4.6, 5.2], type: [4.6, 61.5, 12, 4.6], text: [6, 67.9, 6.2, 10.3], pt: [3.2, 4.1, 17.6, 5.8] },
   'ORG-009': { name: [5.6, 4.1, 4.6, 4.7], type: [5.8, 62.2, 5.2, 4], text: [6.6, 67.2, 6.2, 11.6], pt: [4.2, 6.4, 15.6, 4.6] },
   'ORG-012': { name: [4.8, 4.1, 4.8, 5], type: [4.8, 61.9, 4.6, 4.7], text: [5.4, 67.9, 5.4, 10.6], pt: [3.3, 4.2, 19.6, 5.9] },
   'ORG-015': { name: [4.2, 4.1, 4.4, 5], type: [4.2, 60.1, 3.9, 4.8], text: [5, 66.2, 5, 10.9], pt: [2.2, 4.5, 19.2, 5.9] },
@@ -47,7 +48,7 @@ const cards = [
     keywords: ['defender'],
     abilities: [{ type: 'activated', cost: '{T}', effects: [{ action: 'damage', amount: 3, target: { kind: 'creature', filter: { attacking: true } } }] }],
     text: 'これでは攻撃できない。\n{T}：攻撃クリーチャー1体を対象とする。これはそれに3点のダメージを与える。',
-    flavor: '『ぼく…、今度こそちゃんとやるんだ！』' },
+    flavor: '『いつか、ぼくもみんなみたいに、ちゃんと役に立てるはずなんだ！』' },
   { id: 'ORG-006', name: '源静○', cost: '{1}{W}', types: ['Creature'], supertypes: ['Legendary'], subtypes: ['Human', 'Citizen'], power: 1, toughness: 3, rarity: 'uncommon',
     abilities: [
       { type: 'activated', cost: '{T}', effects: [{ action: 'gain_life', amount: 3 }] },
