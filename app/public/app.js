@@ -118,7 +118,7 @@ function cardEl(c, { w, small, cls = '', onclick, oncontextmenu, preview = true 
   let ptCls = '';
   if (pt && c.basePower !== undefined) ptCls = c.power > c.basePower || c.toughness > c.baseToughness ? 'buff' : c.power < c.basePower || c.toughness < c.baseToughness ? 'hurt' : '';
   const full = c.imageType === 'full' && c.image;
-  const el = h('div', { class: `card ${frameClass(c)} ${small ? 'small' : ''} ${full ? 'full' : ''} ${cls}`, style: w ? `--w:${w}px` : null, onclick, oncontextmenu });
+  const el = h('div', { class: `card ${frameClass(c)} ${small ? 'small' : ''} ${full ? 'full' : ''} ${pt ? 'has-pt' : ''} ${cls}`, style: w ? `--w:${w}px` : null, onclick, oncontextmenu });
   const inner = h('div', { class: 'inner' });
   if (full) inner.append(h('img', { class: 'c-full', src: c.image, onerror: (e) => e.target.remove() }));
   inner.append(
@@ -775,13 +775,38 @@ function fitCardNames(root = document) {
     inner.style.transform = need > avail ? `scaleX(${Math.max(avail / need, 0.4).toFixed(3)})` : '';
   }
 }
+// 能力の文章が枠に収まらない場合は文字を小さくし、それでも入らなければ絵の領域を少し縮める
+const TEXT_EM = 0.74; // style.css の .c-text の font-size と同じ
+function fitCardText(root = document) {
+  for (const box of root.querySelectorAll('.card:not(.small):not(.full) .c-text')) {
+    if (!box.clientHeight) continue; // 非表示中は測れない
+    const card = box.closest('.card');
+    const fits = () => box.scrollHeight <= box.clientHeight + 1;
+    box.style.fontSize = '';
+    if (fits()) continue;
+    // 文字を0.8倍まで縮めても入らない長文は、先に絵の領域を縮める（クラス変更後の次の回で再調整される）
+    box.style.fontSize = `${TEXT_EM * 0.8}em`;
+    if (!fits() && !card.classList.contains('dense')) { box.style.fontSize = ''; card.classList.add('dense'); continue; }
+    // 収まる最大の大きさ（0.55倍〜1倍）を二分探索
+    let lo = 0.55, hi = 1;
+    box.style.fontSize = `${TEXT_EM * lo}em`;
+    if (!fits()) continue;
+    for (let i = 0; i < 6; i++) {
+      const mid = (lo + hi) / 2;
+      box.style.fontSize = `${TEXT_EM * mid}em`;
+      if (fits()) lo = mid; else hi = mid;
+    }
+    box.style.fontSize = `${TEXT_EM * lo}em`;
+  }
+}
+function fitCards() { fitCardNames(); fitCardText(); }
 let fitPending = false;
 new MutationObserver(() => {
   if (fitPending) return;
   fitPending = true;
-  requestAnimationFrame(() => { fitPending = false; fitCardNames(); });
+  requestAnimationFrame(() => { fitPending = false; fitCards(); });
 }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
-window.addEventListener('resize', () => fitCardNames());
+window.addEventListener('resize', () => fitCards());
 
 // ---------- 起動 ----------
 (async function init() {

@@ -50,7 +50,10 @@ main { height: calc(100vh - 46px); overflow: auto; }
 .card .c-art { height: 42%; background: linear-gradient(135deg, #888, #444); overflow: hidden; flex: none; }
 .card .c-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .card .c-type { font-size: .78em; padding: .2em .35em; background: #ffffffaa; border-top: 1px solid #0002; border-bottom: 1px solid #0002; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card .c-text { flex: 1; font-size: .74em; padding: .3em .4em; white-space: pre-wrap; overflow: hidden; line-height: 1.3; }
+.card .c-text { flex: 1; font-size: .74em; padding: .3em .4em; white-space: pre-wrap; overflow: hidden; line-height: 1.3; min-height: 0; }
+.card.dense .c-art { height: 28%; } /* 文章が長いカードは絵の領域を縮める */
+.card.has-pt .c-text { padding-bottom: 1.7em; } /* 右下のパワー/タフネスの枠と重ならないよう余白を取る */
+.card.dense .c-text { line-height: 1.22; }
 .card .c-pt { position: absolute; right: calc(var(--w) / 22); bottom: calc(var(--w) / 22); background: #f4f1e8; border: 1px solid #0006; border-radius: .4em; padding: .05em .45em; font-weight: 800; font-size: 1.1em; }
 .card .c-pt.buff { color: #0a7a2f; } .card .c-pt.hurt { color: #b3261e; }
 .card.full .inner > :not(.c-full) { display: none; }
