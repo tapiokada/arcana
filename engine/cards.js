@@ -58,6 +58,18 @@ function normalizeAbility(ab) {
 }
 
 /** 生のカードJSONをエンジン用に正規化する */
+// 枠つき画像（imageType "frame"）の空欄の位置。画像に対する割合（%）。省略時は標準レイアウト
+// name/type: [左, 上, 右, 高さ]、text: [左, 上, 右, 下]、pt: [右, 下, 幅, 高さ]
+function normFrameLayout(fl) {
+  if (!fl || typeof fl !== 'object') return null;
+  const out = {};
+  for (const k of ['name', 'type', 'text', 'pt']) {
+    const v = fl[k];
+    if (Array.isArray(v) && v.length === 4 && v.every((x) => typeof x === 'number' && x >= 0 && x <= 100)) out[k] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 function normalizeDef(raw, setCode = '') {
   const d = {
     id: String(raw.id),
@@ -77,6 +89,7 @@ function normalizeDef(raw, setCode = '') {
     rarity: raw.rarity || 'common',
     image: raw.image || null,
     imageType: raw.imageType || 'art',
+    frameLayout: normFrameLayout(raw.frameLayout),
     enchant: raw.enchant || null,
     price: raw.price ?? null,
   };

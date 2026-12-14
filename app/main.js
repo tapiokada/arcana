@@ -29,7 +29,7 @@ function cardList() {
   return Object.values(store.defs).map((d) => ({
     id: d.id, set: d.set, name: d.name, cost: d.cost, mv: d.mv, colors: d.colors, types: d.types, subtypes: d.subtypes,
     supertypes: d.supertypes, typeLine: typeLine(d), power: d.power, toughness: d.toughness, text: d.text, flavor: d.flavor,
-    rarity: d.rarity, image: `/img/${encodeURIComponent(d.id)}`, imageType: d.imageType, owned: col[d.id] || 0,
+    rarity: d.rarity, image: `/img/${encodeURIComponent(d.id)}`, imageType: d.imageType, frameLayout: d.frameLayout, owned: col[d.id] || 0,
     basic: d.isLand && d.supertypes.includes('Basic'), price: profile.price(d), sellPrice: profile.sellPrice(d),
   }));
 }

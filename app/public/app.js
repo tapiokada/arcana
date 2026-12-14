@@ -132,9 +132,18 @@ function cardEl(c, { w, small, cls = '', onclick, oncontextmenu, preview = true 
   );
   el.append(inner);
   if (pt) el.append(h('div', { class: 'c-pt ' + ptCls }, pt));
+  if (framed && c.frameLayout) applyFrameLayout(el, c.frameLayout);
   if (c.rarity) el.append(h('div', { class: 'rar ' + c.rarity }));
   if (preview) el.addEventListener('mouseenter', () => showPreview(c));
   return el;
+}
+// 画像ごとに空欄の位置が違う枠つき画像は、set.json の frameLayout（%）で位置を上書きする
+function applyFrameLayout(el, fl) {
+  const set = (sel, keys, v) => { const e = el.querySelector(sel); if (e && v) keys.forEach((k, i) => { e.style[k] = v[i] + '%'; }); };
+  set('.c-head', ['left', 'top', 'right', 'height'], fl.name);
+  set('.c-type', ['left', 'top', 'right', 'height'], fl.type);
+  set('.c-text', ['left', 'top', 'right', 'bottom'], fl.text);
+  set('.c-pt', ['right', 'bottom', 'width', 'height'], fl.pt);
 }
 function showPreview(c) {
   const p = $('.preview');

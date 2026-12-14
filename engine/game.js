@@ -1371,7 +1371,7 @@ class Game {
     const v = {
       id, defId: c.defId, token: c.isToken, name: d.name, cost: d.cost, mv: d.mv, colors: d.colors, typeLine: typeLine(d),
       types: d.types, subtypes: d.subtypes, text: d.text, rarity: d.rarity, owner: c.owner, controller: c.controller,
-      image: c.isToken ? null : `/img/${encodeURIComponent(c.defId)}`, imageType: d.imageType,
+      image: c.isToken ? null : `/img/${encodeURIComponent(c.defId)}`, imageType: d.imageType, frameLayout: d.frameLayout,
     };
     if (d.types.includes('Creature')) {
       const ch = this.chars(c);

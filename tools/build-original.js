@@ -18,7 +18,11 @@ const etbTapped = (condition) => ({ type: 'triggered', trigger: 'etb', effects: 
 // 画像があるカード（images/ORG-xxx.jpg、カード全面の画像）は、そのファイルを使う
 // images/ORG-xxx.frame.jpg（文字の入っていない枠つき画像）は、アプリが文字を重ねて表示する
 const userImage = (id) => fs.existsSync(path.join(dir, 'images', `${id}.jpg`)) || fs.existsSync(path.join(dir, 'images', `${id}.frame.jpg`));
-const img = (id) => (fs.existsSync(path.join(dir, 'images', `${id}.frame.jpg`)) ? { image: `images/${id}.frame.jpg`, imageType: 'frame' }
+// 標準（ORG-006 と同じ）と空欄の位置が違う枠つき画像は、ここで位置（画像に対する %）を指定する
+const FRAME_LAYOUT = {
+  'ORG-009': { name: [5.6, 4.1, 4.6, 4.7], type: [5.8, 62.2, 5.2, 4], text: [6.6, 67.2, 6.2, 11.6], pt: [4.2, 6.4, 15.6, 4.6] },
+};
+const img = (id) => (fs.existsSync(path.join(dir, 'images', `${id}.frame.jpg`)) ? { image: `images/${id}.frame.jpg`, imageType: 'frame', ...(FRAME_LAYOUT[id] ? { frameLayout: FRAME_LAYOUT[id] } : {}) }
   : fs.existsSync(path.join(dir, 'images', `${id}.jpg`)) ? { image: `images/${id}.jpg`, imageType: 'full' } : {});
 
 // 画像がまだないカードの仮イラスト: [背景, 主題]（原作のキャラクターは描かず、能力を表すモチーフで描き分ける）
