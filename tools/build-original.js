@@ -37,10 +37,14 @@ const cards = [
   { id: 'ORG-005', name: '野比のび○', cost: '{1}{W}', types: ['Creature'], supertypes: ['Legendary'], subtypes: ['Human', 'Citizen'], power: 0, toughness: 1, rarity: 'rare',
     keywords: ['defender'],
     abilities: [{ type: 'activated', cost: '{T}', effects: [{ action: 'damage', amount: 3, target: { kind: 'creature', filter: { attacking: true } } }] }],
-    text: 'これでは攻撃できない。\n{T}：攻撃クリーチャー1体を対象とする。これはそれに3点のダメージを与える。' },
+    text: 'これでは攻撃できない。\n{T}：攻撃クリーチャー1体を対象とする。これはそれに3点のダメージを与える。',
+    flavor: '『ぼく…、今度こそちゃんとやるんだ！』' },
   { id: 'ORG-006', name: '源静○', cost: '{1}{W}', types: ['Creature'], supertypes: ['Legendary'], subtypes: ['Human', 'Citizen'], power: 1, toughness: 3, rarity: 'uncommon',
-    abilities: [{ type: 'activated', cost: '{T}', effects: [{ action: 'gain_life', amount: 3 }] }],
-    text: '{T}：あなたは3点のライフを得る。' },
+    abilities: [
+      { type: 'activated', cost: '{T}', effects: [{ action: 'gain_life', amount: 3 }] },
+      { type: 'activated', cost: '{2},{T}', effects: [{ action: 'damage', amount: 1, subject: 'all_creatures' }] }],
+    text: '{T}：あなたは3点のライフを得る。\n{2}, {T}：これはすべてのクリーチャーに1点のダメージを与える。',
+    flavor: '『みんなが仲良くできる世界が、きっとあるわ。』' },
   { id: 'ORG-007', name: 'おばあちゃんの思い出', cost: '{1}{W}', types: ['Sorcery'], rarity: 'common',
     abilities: [{ type: 'spell', effects: [
       { action: 'return_from_graveyard', target: { kind: 'permanent_card_in_your_graveyard', filter: { maxManaValue: 2 } }, to: 'battlefield' },
@@ -61,7 +65,8 @@ const cards = [
     abilities: [
       { type: 'triggered', trigger: 'etb', effects: [{ action: 'token', token: TREASURE }] },
       { type: 'static', affects: 'self', modify: { keywords: ['hexproof'] }, condition: { youControl: { type: 'Creature', minPower: 4 } } }],
-    text: 'これが戦場に出たとき、宝物・トークン1つを生成する。（それは「{T}, これを生け贄に捧げる：好きな色1色のマナ1点を加える。」を持つアーティファクトである。）\nあなたがパワー4以上のクリーチャーをコントロールしているかぎり、これは呪禁を持つ。' },
+    text: 'これが戦場に出たとき、宝物・トークン1つを生成する。（それは「{T}, これを生け贄に捧げる：好きな色1色のマナ1点を加える。」を持つアーティファクトである。）\nあなたがパワー4以上のクリーチャーをコントロールしているかぎり、これは呪禁を持つ。',
+    flavor: '『この前、またすごいものを手に入れたんだ！』' },
   { id: 'ORG-010', name: '独裁スイッチ', cost: '{2}{B}{B}', types: ['Sorcery'], rarity: 'rare',
     abilities: [{ type: 'spell', effects: [{ action: 'exile', sameName: true, target: 'creature' }] }],
     text: 'クリーチャー1体を対象とする。それと、それと同じ名前を持つ他のすべてのクリーチャーを追放する。',
@@ -75,7 +80,8 @@ const cards = [
   { id: 'ORG-012', name: '剛田○', cost: '{2}{R}{R}', types: ['Creature'], supertypes: ['Legendary'], subtypes: ['Human', 'Bard'], power: 4, toughness: 4, rarity: 'mythic',
     keywords: ['menace', 'must_attack'],
     abilities: [{ type: 'triggered', trigger: 'attacks', effects: [{ action: 'pump', keywords: ['cant_block'], target: { kind: 'creature_opponent_controls', optional: true } }] }],
-    text: '威迫\nこれは可能なら各戦闘で攻撃する。\nこれが攻撃するたび、防御プレイヤーがコントロールしている他のクリーチャー最大1体を対象とする。このターン、それではブロックできない。' },
+    text: '威迫\nこれは可能なら各戦闘で攻撃する。\nこれが攻撃するたび、防御プレイヤーがコントロールしている他のクリーチャー最大1体を対象とする。このターン、それではブロックできない。',
+    flavor: '『オレの歌を聞け！』' },
   { id: 'ORG-013', name: '空気砲', cost: '{R}', types: ['Instant'], rarity: 'common',
     abilities: [{ type: 'spell', effects: [{ action: 'damage', amount: 3, target: 'any' }] }],
     text: 'クリーチャー1体かプレイヤー1人を対象とする。空気砲はそれに3点のダメージを与える。',
@@ -90,7 +96,8 @@ const cards = [
     abilities: [
       { type: 'triggered', trigger: 'landfall', effects: [{ action: 'counters', amount: 1, subject: 'self' }] },
       { type: 'static', affects: 'self', modify: { keywords: ['trample'] }, condition: { selfPowerAtLeast: 4 } }],
-    text: '上陸 ― 土地1つがあなたのコントロール下で戦場に出るたび、これの上に＋1/＋1カウンター1個を置く。\nこれのパワーが4以上であるかぎり、これはトランプルを持つ。' },
+    text: '上陸 ― 土地1つがあなたのコントロール下で戦場に出るたび、これの上に＋1/＋1カウンター1個を置く。\nこれのパワーが4以上であるかぎり、これはトランプルを持つ。',
+    flavor: '『ずっと、いっしょにいよう！』' },
   { id: 'ORG-016', name: 'ビッグライト', cost: '{G}', types: ['Instant'], rarity: 'common',
     abilities: [{ type: 'spell', effects: [{ action: 'pump', power: 3, toughness: 3, keywords: ['trample'], target: 'creature' }] }],
     text: 'クリーチャー1体を対象とする。ターン終了時まで、それは＋3/＋3の修整を受けるとともにトランプルを得る。' },
@@ -106,12 +113,13 @@ const cards = [
   // ===== 多色 =====
   keep['ORG-001'],
   keep['ORG-004'],
-  { id: 'ORG-018', name: 'ドラ○', cost: '{2}{W}{U}', types: ['Artifact', 'Creature'], supertypes: ['Legendary'], power: 3, toughness: 4, rarity: 'mythic',
+  { id: 'ORG-018', name: 'ドラ○', cost: '{2}{W}{U}', types: ['Artifact', 'Creature'], supertypes: ['Legendary'], subtypes: ['Robot', 'Cat'], power: 3, toughness: 4, rarity: 'mythic',
     keywords: ['vigilance'],
     abilities: [
       { type: 'static', affects: 'other_artifacts_you_control', modify: { ward: '{2}' } },
       { type: 'activated', cost: '{T}', targetCost: true, effects: [{ action: 'untap', target: { kind: 'artifact_you_control', filter: { other: true } } }] }],
-    text: '警戒\nあなたがコントロールしている他のアーティファクトは護法{2}を持つ。（それが対戦相手のコントロールする呪文や能力の対象になるたび、その呪文や能力のコントローラーが{2}を支払わないかぎり、それを打ち消す。）\n{T}, 対象のマナ・コストを支払う：あなたがコントロールしている他のアーティファクト1つを対象とし、それをアンタップする。' },
+    text: '警戒\nあなたがコントロールしている他のアーティファクトは護法{2}を持つ。（それが対戦相手のコントロールする呪文や能力の対象になるたび、その呪文や能力のコントローラーが{2}を支払わないかぎり、それを打ち消す。）\n{T}, 対象のマナ・コストを支払う：あなたがコントロールしている他のアーティファクト1つを対象とし、それをアンタップする。',
+    flavor: '『お兄ちゃんだけじゃ、やっぱり心配なの。』' },
 
   // ===== 無色 =====
   { id: 'ORG-019', name: 'タケコプ○ー', cost: '{1}', types: ['Artifact'], subtypes: ['Equipment'], rarity: 'common',

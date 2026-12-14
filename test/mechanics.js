@@ -486,4 +486,13 @@ test('野比のび○: 攻撃できず、{T}で攻撃クリーチャーに3点',
   assert.ok(!g.battlefield.includes(ids.bf1[0]), '3/2の狂戦士は倒れる');
 });
 
+test('源静○: {2}, {T}ですべてのクリーチャーに1点', () => {
+  const { g, ids } = setup({ bf0: ['平地', '平地', '源静○', '霧の斥候'], bf1: ['腐肉喰らいの鼠', '樫の森の熊'] });
+  const shizu = ids.bf0[2];
+  assert.ok(g.act(0, { type: 'activate', permId: shizu, index: 1 }).ok); resolve(g);
+  assert.ok(!g.battlefield.includes(ids.bf1[0]), '1/1のネズミは倒れる');
+  assert.strictEqual(g.cards[ids.bf1[1]].damage, 1, '熊は1点');
+  assert.strictEqual(g.cards[shizu].damage, 1, '自分（1/3）にも1点');
+});
+
 console.log(results.join('\n'));

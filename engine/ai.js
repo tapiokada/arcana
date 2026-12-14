@@ -230,6 +230,11 @@ function chooseAction(game, p) {
       const effs = ab.effects || [];
       if (ab.parsedCost.sacrifice && !c.isToken) continue;
       if (effs.some((e) => e.action === 'game_draw')) continue; // AIは引き分けにする能力を使わない
+      const sweep = effs.find((e) => e.action === 'damage' && !e.target && e.subject === 'all_creatures');
+      if (sweep) {
+        const dies = (who) => game.battlefield.filter((id) => { const x = game.cards[id]; return x.controller === who && game.isCreature(x) && game.chars(x).toughness - x.damage <= (sweep.amount ?? 1) && !game.kw(x, 'indestructible'); }).length;
+        if (dies(game.opp(p)) <= dies(p)) continue;
+      }
       if (effs.some((e) => e.action === 'attach') && c.attachedTo) continue;
       const { map } = game.slotsFromEffects(effs);
       const targets = a.slots.length ? pickTargets(game, p, a.slots, effs, map) : [];
