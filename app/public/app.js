@@ -807,6 +807,8 @@ new MutationObserver(() => {
   requestAnimationFrame(() => { fitPending = false; fitCards(); });
 }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
 window.addEventListener('resize', () => fitCards());
+// フォントの読み込みが終わると文字幅が変わるので再調整する
+if (document.fonts) { document.fonts.ready.then(() => fitCards()); document.fonts.addEventListener('loadingdone', () => fitCards()); }
 
 // ---------- 起動 ----------
 (async function init() {
