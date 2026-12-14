@@ -23,6 +23,7 @@ const FRAME_LAYOUT = {
   'ORG-009': { name: [5.6, 4.1, 4.6, 4.7], type: [5.8, 62.2, 5.2, 4], text: [6.6, 67.2, 6.2, 11.6], pt: [4.2, 6.4, 15.6, 4.6] },
   'ORG-012': { name: [4.8, 4.1, 4.8, 5], type: [4.8, 61.9, 4.6, 4.7], text: [5.4, 67.9, 5.4, 10.6], pt: [3.3, 4.2, 19.6, 5.9] },
   'ORG-015': { name: [4.2, 4.1, 4.4, 5], type: [4.2, 60.1, 3.9, 4.8], text: [5, 66.2, 5, 10.9], pt: [2.2, 4.5, 19.2, 5.9] },
+  'ORG-018': { name: [4.8, 5.1, 4.8, 6.2], type: [4.6, 61.9, 4.4, 5.9], text: [6.4, 69.2, 6.3, 7.8], pt: [2.7, 2.3, 20.2, 5.3] },
 };
 const img = (id) => (fs.existsSync(path.join(dir, 'images', `${id}.frame.jpg`)) ? { image: `images/${id}.frame.jpg`, imageType: 'frame', ...(FRAME_LAYOUT[id] ? { frameLayout: FRAME_LAYOUT[id] } : {}) }
   : fs.existsSync(path.join(dir, 'images', `${id}.jpg`)) ? { image: `images/${id}.jpg`, imageType: 'full' } : {});

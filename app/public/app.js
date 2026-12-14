@@ -128,7 +128,7 @@ function cardEl(c, { w, small, cls = '', onclick, oncontextmenu, preview = true 
     h('div', { class: 'c-head' }, h('span', { class: 'c-name' }, h('span', {}, c.name)), h('span', { class: 'c-cost', html: manaHtml(c.cost) })),
     h('div', { class: 'c-art' }, c.image ? h('img', { src: c.image, loading: 'lazy', onerror: (e) => e.target.remove() }) : null),
     h('div', { class: 'c-type' }, h('span', {}, c.typeLine || '')),
-    h('div', { class: 'c-text', html: manaHtml(esc(c.text)) + (c.flavor && !small ? `<div style="font-style:italic;opacity:.7;margin-top:.3em">${esc(c.flavor)}</div>` : '') }),
+    h('div', { class: 'c-text', html: manaHtml(esc(c.text)) + (c.flavor && !small ? `<div class="c-flavor" style="font-style:italic;opacity:.7;margin-top:.3em">${esc(c.flavor)}</div>` : '') }),
   );
   el.append(inner);
   if (pt) el.append(h('div', { class: 'c-pt ' + ptCls }, pt));
@@ -796,6 +796,8 @@ function fitCardText(root = document) {
     const card = box.closest('.card');
     const fits = () => box.scrollHeight <= box.clientHeight + 1;
     box.style.fontSize = '';
+    const flavor = box.querySelector('.c-flavor');
+    if (flavor) flavor.style.display = '';
     if (fits()) continue;
     // 文字を0.8倍まで縮めても入らない長文は、先に絵の領域を縮める（クラス変更後の次の回で再調整される）
     box.style.fontSize = `${TEXT_EM * 0.8}em`;
@@ -803,6 +805,8 @@ function fitCardText(root = document) {
     // 収まる最大の大きさ（0.55倍〜1倍）を二分探索
     let lo = 0.55, hi = 1;
     box.style.fontSize = `${TEXT_EM * lo}em`;
+    // いちばん小さくしても入らないときは、実物のカードと同じくフレーバーテキストを省く
+    if (!fits() && flavor) { flavor.style.display = 'none'; box.style.fontSize = ''; if (fits()) continue; box.style.fontSize = `${TEXT_EM * lo}em`; }
     if (!fits()) continue;
     for (let i = 0; i < 6; i++) {
       const mid = (lo + hi) / 2;
