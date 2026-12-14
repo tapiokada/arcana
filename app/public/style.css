@@ -45,14 +45,14 @@ main { height: calc(100vh - 46px); overflow: auto; }
 .card .inner { flex: 1; background: #f4f1e8; border-radius: calc(var(--w) / 30); display: flex; flex-direction: column; overflow: hidden; }
 .card .c-head { display: flex; justify-content: space-between; align-items: center; padding: .25em .35em; font-weight: 700; background: #ffffffaa; gap: .2em; }
 .card .c-name { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; font-size: .95em; }
-.card .c-name > span { display: inline-block; transform-origin: left center; }
+.card .c-name > span, .card .c-type > span { display: inline-block; transform-origin: left center; white-space: nowrap; }
 .card .c-cost { flex: none; white-space: nowrap; display: inline-flex; align-items: center; }
 .card .c-art { height: 42%; background: linear-gradient(135deg, #888, #444); overflow: hidden; flex: none; }
 .card .c-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .card .c-type { font-size: .78em; padding: .2em .35em; background: #ffffffaa; border-top: 1px solid #0002; border-bottom: 1px solid #0002; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card .c-text { flex: 1; font-size: .74em; padding: .3em .4em; white-space: pre-wrap; overflow: hidden; line-height: 1.3; min-height: 0; }
 .card.dense .c-art { height: 28%; } /* 文章が長いカードは絵の領域を縮める */
-.card.has-pt:not(.small):not(.full) .inner { padding-bottom: 1.85em; } /* 右下のパワー/タフネスの枠の高さぶん、文章の枠を上で終わらせる（文字を縮めても変わらない） */
+.card.has-pt:not(.small):not(.full):not(.framed) .inner { padding-bottom: 1.85em; } /* 右下のパワー/タフネスの枠の高さぶん、文章の枠を上で終わらせる（文字を縮めても変わらない） */
 .card { font-family: "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "HG明朝E", serif; }
 .card .c-name { font-weight: 900; letter-spacing: .01em; }
 .card .c-type { font-weight: 700; }
@@ -66,6 +66,18 @@ main { height: calc(100vh - 46px); overflow: auto; }
 .rar.common { background: #222; } .rar.uncommon { background: #9fb4c8; } .rar.rare { background: #e0b84f; } .rar.mythic { background: #e8642c; } .rar.basic, .rar.token { display: none; }
 .card.small .c-text, .card.small .c-type { display: none; }
 .card.small .c-art { height: auto; flex: 1; }
+
+/* ---- 枠つき画像（imageType: "frame"）: 画像の空欄に文字を重ねる。位置は画像に対する割合 ---- */
+.card.framed { padding: 0; background: #111; }
+.card.framed .inner { position: relative; background: none; border-radius: inherit; }
+.card.framed .c-frame { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; border-radius: inherit; }
+.card.framed .c-art, .card.framed .rar { display: none; }
+.card.framed .c-head { position: absolute; left: 6.6%; right: 6.4%; top: 4.6%; height: 4.6%; background: none; padding: 0 .1em 0 .25em; }
+.card.framed .c-name { font-size: 1.05em; }
+.card.framed .c-type { position: absolute; left: 7%; right: 7%; top: 57.4%; height: 4.4%; background: none; border: none; display: flex; align-items: center; padding: 0 .3em; font-size: .82em; }
+.card.framed .c-text { position: absolute; left: 7.5%; right: 7.5%; top: 64.2%; bottom: 11.5%; flex: none; padding: .25em .35em; background: none; }
+.card.framed .c-pt { right: 5.2%; bottom: 5%; width: 15%; height: 4.2%; padding: 0; background: none; border: none; box-shadow: none; display: flex; align-items: center; justify-content: center; font-size: 1.08em; }
+.card.framed.small .c-head, .card.framed.small .c-type, .card.framed.small .c-text { display: none; }
 .card.f-W { --frame: linear-gradient(160deg, #fbf6e2, #cfc39b); } .card.f-U { --frame: linear-gradient(160deg, #6aa9e8, #2f5f9a); }
 .card.f-B { --frame: linear-gradient(160deg, #6c5d7d, #2a2233); } .card.f-R { --frame: linear-gradient(160deg, #ea7a5b, #9c2e1c); }
 .card.f-G { --frame: linear-gradient(160deg, #5fb873, #23602f); } .card.f-M { --frame: linear-gradient(160deg, #f0d77a, #b38a26); }

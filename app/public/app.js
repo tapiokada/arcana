@@ -118,13 +118,16 @@ function cardEl(c, { w, small, cls = '', onclick, oncontextmenu, preview = true 
   let ptCls = '';
   if (pt && c.basePower !== undefined) ptCls = c.power > c.basePower || c.toughness > c.baseToughness ? 'buff' : c.power < c.basePower || c.toughness < c.baseToughness ? 'hurt' : '';
   const full = c.imageType === 'full' && c.image;
-  const el = h('div', { class: `card ${frameClass(c)} ${small ? 'small' : ''} ${full ? 'full' : ''} ${pt ? 'has-pt' : ''} ${cls}`, style: w ? `--w:${w}px` : null, onclick, oncontextmenu });
+  // frame: 文字の入っていない枠つき画像。名前・コスト・タイプ・文章・P/T を枠の空欄に重ねて表示する
+  const framed = c.imageType === 'frame' && c.image;
+  const el = h('div', { class: `card ${frameClass(c)} ${small ? 'small' : ''} ${full ? 'full' : ''} ${framed ? 'framed' : ''} ${pt ? 'has-pt' : ''} ${cls}`, style: w ? `--w:${w}px` : null, onclick, oncontextmenu });
   const inner = h('div', { class: 'inner' });
   if (full) inner.append(h('img', { class: 'c-full', src: c.image, onerror: (e) => e.target.remove() }));
+  if (framed) inner.append(h('img', { class: 'c-frame', src: c.image, onerror: (e) => e.target.remove() }));
   inner.append(
     h('div', { class: 'c-head' }, h('span', { class: 'c-name' }, h('span', {}, c.name)), h('span', { class: 'c-cost', html: manaHtml(c.cost) })),
     h('div', { class: 'c-art' }, c.image ? h('img', { src: c.image, loading: 'lazy', onerror: (e) => e.target.remove() }) : null),
-    h('div', { class: 'c-type' }, c.typeLine || ''),
+    h('div', { class: 'c-type' }, h('span', {}, c.typeLine || '')),
     h('div', { class: 'c-text', html: manaHtml(esc(c.text)) + (c.flavor && !small ? `<div style="font-style:italic;opacity:.7;margin-top:.3em">${esc(c.flavor)}</div>` : '') }),
   );
   el.append(inner);
@@ -765,11 +768,12 @@ function renderGame() {
 // ---------- カード名の横幅調整 ----------
 // マナ・コストを優先して1行に表示し、名前が入り切らない場合は文字の横幅を縮めて収める
 function fitCardNames(root = document) {
-  for (const box of root.querySelectorAll('.card .c-name')) {
+  for (const box of root.querySelectorAll('.card .c-name, .card .c-type')) {
     const inner = box.firstElementChild;
     if (!inner) continue;
-    const avail = box.clientWidth;
-    if (!avail) continue; // 非表示中は測れないので、表示されたときに再調整する
+    const cs = getComputedStyle(box);
+    const avail = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (!box.clientWidth) continue; // 非表示中は測れないので、表示されたときに再調整する
     inner.style.transform = '';
     const need = inner.offsetWidth;
     inner.style.transform = need > avail ? `scaleX(${Math.max(avail / need, 0.4).toFixed(3)})` : '';

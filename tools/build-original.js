@@ -16,8 +16,10 @@ const RAT = { name: 'ネズミ', power: 1, toughness: 1, colors: ['R'], subtypes
 const etbTapped = (condition) => ({ type: 'triggered', trigger: 'etb', effects: [{ action: 'tap', subject: 'self', ...(condition ? { condition } : {}) }] });
 
 // 画像があるカード（images/ORG-xxx.jpg、カード全面の画像）は、そのファイルを使う
-const userImage = (id) => fs.existsSync(path.join(dir, 'images', `${id}.jpg`));
-const img = (id) => (userImage(id) ? { image: `images/${id}.jpg`, imageType: 'full' } : {});
+// images/ORG-xxx.frame.jpg（文字の入っていない枠つき画像）は、アプリが文字を重ねて表示する
+const userImage = (id) => fs.existsSync(path.join(dir, 'images', `${id}.jpg`)) || fs.existsSync(path.join(dir, 'images', `${id}.frame.jpg`));
+const img = (id) => (fs.existsSync(path.join(dir, 'images', `${id}.frame.jpg`)) ? { image: `images/${id}.frame.jpg`, imageType: 'frame' }
+  : fs.existsSync(path.join(dir, 'images', `${id}.jpg`)) ? { image: `images/${id}.jpg`, imageType: 'full' } : {});
 
 // 画像がまだないカードの仮イラスト: [背景, 主題]（原作のキャラクターは描かず、能力を表すモチーフで描き分ける）
 const ART = {

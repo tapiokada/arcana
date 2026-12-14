@@ -100,10 +100,22 @@ function normalizeDef(raw, setCode = '') {
   return d;
 }
 
+// サブタイプの日本語表記（ルール上は英語のまま扱い、表示だけ日本語にする。未登録のものは英語のまま）
+const SUBTYPE_JA = {
+  Human: '人間', Soldier: '兵士', Pegasus: 'ペガサス', Knight: '騎士', Aura: 'オーラ', Bird: '鳥', Scout: 'スカウト',
+  Elemental: 'エレメンタル', Serpent: '海蛇', Wizard: 'ウィザード', Rat: 'ネズミ', Skeleton: 'スケルトン', Vampire: '吸血鬼',
+  Demon: 'デーモン', Goblin: 'ゴブリン', Berserker: '狂戦士', Giant: '巨人', Dragon: 'ドラゴン', Elf: 'エルフ', Druid: 'ドルイド',
+  Bear: '熊', Treefolk: 'ツリーフォーク', Beast: 'ビースト', Construct: '構築物', Equipment: '装備品',
+  Plains: '平地', Island: '島', Swamp: '沼', Mountain: '山', Forest: '森', Cleric: 'クレリック', Griffin: 'グリフィン',
+  Artificer: '工匠', Relic: '遺物', Angel: '天使', Spirit: 'スピリット', Zombie: 'ゾンビ', Bat: 'コウモリ', Warlock: '邪術師',
+  King: '王', Dog: '犬', Shaman: 'シャーマン', Plant: '植物', Golem: 'ゴーレム', Boar: '猪', Spider: '蜘蛛',
+  Citizen: '市民', Noble: '貴族', Treasure: '宝物', Bard: 'バード', Dinosaur: '恐竜', Food: '食物', Robot: 'ロボット', Cat: '猫',
+};
+
 function typeLine(d) {
   const sup = d.supertypes.map((s) => TYPE_JA[s] || s).join('');
   const ty = d.types.map((t) => TYPE_JA[t] || t).join('・');
-  return `${sup}${ty}${d.subtypes.length ? ' — ' + d.subtypes.join('・') : ''}`;
+  return `${sup}${ty}${d.subtypes.length ? ' — ' + d.subtypes.map((s) => SUBTYPE_JA[s] || s).join('・') : ''}`;
 }
 
 function describeTarget(t) {

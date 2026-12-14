@@ -94,8 +94,8 @@
       ],
       "text": "{T}：あなたは3点のライフを得る。\n{2}, {T}：これはすべてのクリーチャーに1点のダメージを与える。",
       "flavor": "『みんなが仲良くできる世界が、きっとあるわ。』",
-      "image": "images/ORG-006.gen.jpg",
-      "imageType": "art"
+      "image": "images/ORG-006.frame.jpg",
+      "imageType": "frame"
     },
     {
       "id": "ORG-007",
