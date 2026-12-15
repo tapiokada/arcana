@@ -66,8 +66,8 @@ const cards = [
     flavor: '「おばあちゃんは、いつでも味方だった。」' },
 
   // ===== 青：未来技術・知識・時間 =====
-  keep['ORG-002'],
-  keep['ORG-003'],
+  { ...keep['ORG-002'], ...img('ORG-002') },
+  { ...keep['ORG-003'], ...img('ORG-003') },
   { id: 'ORG-008', name: 'タイムふろし○', cost: '{1}{U}', types: ['Instant'], rarity: 'common',
     abilities: [{ type: 'spell', effects: [{ action: 'bounce', target: 'nonland_permanent' }, { action: 'draw', amount: 1 }] }],
     text: '土地でないパーマネント1つを対象とし、それをオーナーの手札に戻す。カード1枚を引く。',
@@ -125,8 +125,8 @@ const cards = [
     flavor: '「食べきれなかったことが、すべての始まりだった。」' },
 
   // ===== 多色 =====
-  keep['ORG-001'],
-  keep['ORG-004'],
+  { ...keep['ORG-001'], ...img('ORG-001') },
+  { ...keep['ORG-004'], ...img('ORG-004') },
   { id: 'ORG-018', name: 'ドラ○', cost: '{2}{W}{U}', types: ['Artifact', 'Creature'], supertypes: ['Legendary'], subtypes: ['Robot', 'Cat'], power: 3, toughness: 4, rarity: 'mythic',
     keywords: ['vigilance'],
     abilities: [
