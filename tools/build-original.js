@@ -21,6 +21,7 @@ const etbTapped = (condition) => ({ type: 'triggered', trigger: 'etb', effects: 
 const userImage = (id) => ['jpg', 'frame.jpg', 'art.jpg'].some((ext) => fs.existsSync(path.join(dir, 'images', `${id}.${ext}`)));
 // 標準（ORG-006 と同じ）と空欄の位置が違う枠つき画像は、ここで位置（画像に対する %）を指定する
 const FRAME_LAYOUT = {
+  'ORG-002': { name: [5.9, 4.4, 5.4, 5.4], type: [13, 49.4, 13, 4.4], text: [7.4, 55.8, 7.6, 10.7], pt: [4.3, 5, 19.7, 5.5] },
   'ORG-005': { name: [4.6, 3.6, 4.6, 5.2], type: [4.6, 61.5, 12, 4.6], text: [6, 67.9, 6.2, 10.3], pt: [3.2, 4.1, 17.6, 5.8] },
   'ORG-007': { name: [4.9, 4.6, 4.5, 4.8], type: [4.9, 45.1, 4.5, 4.8], text: [5.9, 51.3, 5.8, 8.4] },
   'ORG-009': { name: [5.6, 4.1, 4.6, 4.7], type: [5.8, 62.2, 5.2, 4], text: [6.6, 67.2, 6.2, 11.6], pt: [4.2, 6.4, 15.6, 4.6] },
