@@ -11,7 +11,7 @@ const cards = [
   C({ name: '暁の天馬', cost: '{1}{W}', types: ['Creature'], subtypes: ['Pegasus'], power: 2, toughness: 1, keywords: ['flying'], rarity: 'common' }),
   C({ name: '聖堂の守護者', cost: '{3}{W}', types: ['Creature'], subtypes: ['Human', 'Knight'], power: 3, toughness: 4, keywords: ['vigilance'], rarity: 'common' }),
   C({ name: '癒しの光', cost: '{1}{W}', types: ['Instant'], rarity: 'common', abilities: [{ type: 'spell', effects: [{ action: 'gain_life', amount: 4 }, { action: 'draw', amount: 1 }] }] }),
-  C({ name: '聖なる懲罰', cost: '{1}{W}', types: ['Instant'], rarity: 'common', abilities: [{ type: 'spell', effects: [{ action: 'destroy', target: { kind: 'creature', filter: { tapped: true } } }] }], text: 'タップ状態のクリーチャー1体を対象とする。それを破壊する。' }),
+  C({ name: '聖なる懲罰', cost: '{2}{W}', types: ['Instant'], rarity: 'common', abilities: [{ type: 'spell', effects: [{ action: 'destroy', target: { kind: 'creature', filter: { tapped: true } } }] }], text: 'タップ状態のクリーチャー1体を対象とする。それを破壊する。' }),
   C({ name: '守護の加護', cost: '{W}', types: ['Enchantment'], subtypes: ['Aura'], enchant: 'creature', rarity: 'uncommon', abilities: [{ type: 'static', affects: 'attached', modify: { power: 1, toughness: 2, keywords: ['vigilance'] } }] }),
   C({ name: '集いの角笛', cost: '{3}{W}', types: ['Sorcery'], rarity: 'uncommon', abilities: [{ type: 'spell', effects: [{ action: 'token', amount: 2, token: { name: '兵士', power: 1, toughness: 1, colors: ['W'], subtypes: ['Soldier'] } }] }] }),
   C({ name: '光輝の将軍セリア', cost: '{2}{W}{W}', types: ['Creature'], supertypes: ['Legendary'], subtypes: ['Human', 'Knight'], power: 3, toughness: 3, rarity: 'rare', abilities: [{ type: 'static', affects: 'other_creatures_you_control', modify: { power: 1, toughness: 1 } }] }),

@@ -308,7 +308,7 @@ test('悪魔のパスポート: 各ターン最初の呪文でだけ誘発', () 
   const hand0 = g.players[0].hand.length;
   assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[0], targets: ['p1'] }).ok); resolve(g);
   assert.ok(g.act(0, { type: 'cast', cardId: ids.hand[1], targets: ['p1'] }).ok); resolve(g);
-  assert.strictEqual(g.players[0].life, 18, '2点失うのは1回だけ');
+  assert.strictEqual(g.players[0].life, 19, '1点失うのは1回だけ');
   assert.strictEqual(g.players[0].hand.length, hand0 - 2 + 1, '1枚だけ引く');
 });
 

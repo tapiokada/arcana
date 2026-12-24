@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { validateDeck, isBasic } = require('./decks');
+const { validateDeck, isBasic, curvePick } = require('./decks');
 
 const PRICES = { common: 20, uncommon: 60, rare: 200, mythic: 500, basic: 0 };
 const SELL_RATE = 0.4;
@@ -24,7 +24,14 @@ class Profile {
       };
     }
     this.grantStarters();
+    this.campaignState();
     this.save();
+  }
+
+  /** キャンペーンの進行状況（初回クリアしたステージID）。古いプロフィールには自動で追加 */
+  campaignState() {
+    if (!this.data.campaign || !Array.isArray(this.data.campaign.cleared)) this.data.campaign = { cleared: [] };
+    return this.data.campaign;
   }
 
   save() {
@@ -67,15 +74,10 @@ class Profile {
   }
 
   buildDeck(defs, colors) {
-    const cards = {};
-    let n = 0;
+    // マナ・カーブを意識して選ぶ（軽いカードばかりにならないように）
     const pool = defs.filter((d) => !d.isLand && d.colors.length && d.colors.every((c) => colors.includes(c)) && this.data.collection[d.id]);
-    pool.sort((a, b) => (b.types.includes('Creature') - a.types.includes('Creature')) || a.mv - b.mv);
-    for (const d of pool) {
-      if (n >= 36) break;
-      const k = Math.min(this.data.collection[d.id], 4, 36 - n);
-      cards[d.id] = k; n += k;
-    }
+    const cards = curvePick(pool, (d) => Math.min(4, this.data.collection[d.id] || 0), { creatures: 23, spells: 13, maxCopies: 4, noise: 0 });
+    const n = Object.values(cards).reduce((a, b) => a + b, 0);
     const sub = { W: 'Plains', U: 'Island', B: 'Swamp', R: 'Mountain', G: 'Forest' };
     const lands = 60 - n;
     colors.forEach((c, i) => {
