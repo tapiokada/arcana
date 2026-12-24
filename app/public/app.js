@@ -31,6 +31,8 @@ const circled = (i) => (i < 20 ? String.fromCharCode(0x2460 + i) : `(${i + 1})`)
 // スマホ・タブレット向けの配置にするか（幅が狭い、または横向きで高さが低い）
 const MOBILE_MQ = matchMedia('(max-width: 1000px), (max-height: 500px)');
 const isMobile = () => MOBILE_MQ.matches;
+// 横向きのスマホ（高さが低い）: 操作欄を右側に縦に並べる
+const LANDSCAPE_MQ = matchMedia('(max-height: 500px)');
 const NO_HOVER = matchMedia('(hover: none)');
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)');
 const SPEC_JA = {
@@ -144,6 +146,8 @@ document.addEventListener('click', (e) => {
   // 手札のカードを選んでいる途中に、ほかの場所をクリックしたら選択を取り消す
   if (S.screen === 'game' && S.ui && S.ui.handSel && !e.target.closest('.hand-card, .sel-actions, #zoom, #menu')) { S.ui.handSel = null; renderGame(); }
   const g = e.target.closest('[data-go]');
+  // デッキ作成から離れるとき、保存していない変更があれば確認する
+  if (g && S.screen === 'deck' && g.dataset.go !== 'deck' && !confirmDiscardDeck()) return;
   if (g && S.status.mode === 'match' && matchFinished()) { leaveFinishedMatch(g.dataset.go); return; }
   if (g && S.status.mode !== 'match') go(g.dataset.go);
   if (!e.target.closest('#menu')) $('#menu').classList.add('hidden');
@@ -322,8 +326,8 @@ function nextShow() {
   const box = $('#showcase');
   if (!box) return;
   showBusy = true;
-  // 横向きのスマホでは盤面を隠さないよう、右上に小さく出す
-  const w = matchMedia('(max-height: 500px)').matches ? 72 : isMobile() ? 150 : 220;
+  // 横向きのスマホでは操作欄や盤面を隠さないよう、盤面の右上（相手の土地のあたり）に小さく出す
+  const w = LANDSCAPE_MQ.matches ? 60 : isMobile() ? 150 : 220;
   box.innerHTML = '';
   box.append(h('div', { class: 'sc-label' }, s.label), cardEl(s.card, { w, preview: false }));
   box.classList.remove('hidden', 'sc-in');
@@ -421,14 +425,47 @@ function renderBattle() {
 }
 
 // ---------- デッキ作成 ----------
+// 保存済みのデッキから編集用のコピーを作る（saved: 保存済みの状態。未保存の変更があるかの判定に使う）
+function deckEditFrom(d) {
+  const e = d ? { id: d.id, name: d.name, cards: { ...d.cards } } : { id: null, name: '新しいデッキ', cards: {} };
+  e.saved = deckSig(e);
+  return e;
+}
+const deckSig = (d) => JSON.stringify([d.name, Object.entries(d.cards).filter(([, n]) => n > 0).sort()]);
+// 編集中のデッキに保存していない変更があるか（何も入れていない新しいデッキは変更なしとみなす）
+function deckDirty() {
+  const de = S.deckEdit;
+  if (!de) return false;
+  if (!de.id && !Object.keys(de.cards).length) return false;
+  return deckSig(de) !== de.saved;
+}
+// 未保存の変更を捨ててよいか確認する（変更がなければそのまま true）
+function confirmDiscardDeck() {
+  if (!deckDirty()) return true;
+  if (!confirm(`デッキ「${S.deckEdit.name}」に保存していない変更があります。\n変更を破棄してよろしいですか？`)) return false;
+  // 破棄: 次に開いたときは保存済みの状態から始める
+  const d = S.deckEdit.id && S.profile.decks.find((x) => x.id === S.deckEdit.id);
+  S.deckEdit = d ? deckEditFrom(d) : null;
+  return true;
+}
+window.addEventListener('beforeunload', (e) => { if (S.screen === 'deck' && deckDirty()) { e.preventDefault(); e.returnValue = ''; } });
+// 土地が出せる色（基本土地はサブタイプ、ほかは「{T}：…を加える」の文から読む。使い道が限られるマナは数えない）
+const BASIC_COLOR = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' };
+function landColors(c) {
+  const out = new Set();
+  for (const st of c.subtypes || []) if (BASIC_COLOR[st]) out.add(BASIC_COLOR[st]);
+  for (const line of String(c.text || '').split('\n')) {
+    if (!line.includes('加える') || /しか(支払え|使え)/.test(line)) continue;
+    if (/好きな色/.test(line)) 'WUBRG'.split('').forEach((x) => out.add(x));
+    for (const m of line.match(/\{[WUBRG]\}/g) || []) out.add(m[1]);
+  }
+  return out;
+}
 function renderDeck() {
   closeSheet();
   const el = $('#scr-deck');
   el.innerHTML = '';
-  if (!S.deckEdit) {
-    const d = S.profile.decks[0];
-    S.deckEdit = d ? { id: d.id, name: d.name, cards: { ...d.cards } } : { id: null, name: '新しいデッキ', cards: {} };
-  }
+  if (!S.deckEdit) S.deckEdit = deckEditFrom(S.profile.decks[0]);
   const de = S.deckEdit;
   const f = S.deckFilter;
   const left = h('div');
@@ -491,12 +528,13 @@ function renderDeck() {
 
   function drawList() {
     right.innerHTML = '';
-    const sel = h('select', { onchange: (e) => {
+    const sel = h('select', { 'aria-label': '編集するデッキ', onchange: (e) => {
+      if (!confirmDiscardDeck()) { e.target.value = de.id || ''; return; }
       const d = S.profile.decks.find((x) => x.id === e.target.value);
-      S.deckEdit = d ? { id: d.id, name: d.name, cards: { ...d.cards } } : { id: null, name: '新しいデッキ', cards: {} };
+      S.deckEdit = deckEditFrom(d);
       renderDeck();
     } }, S.profile.decks.map((d) => h('option', { value: d.id, selected: d.id === de.id }, d.name)), h('option', { value: '', selected: !de.id }, '＋ 新しいデッキ'));
-    const name = h('input', { value: de.name, style: 'width:100%', oninput: (e) => { de.name = e.target.value; } });
+    const name = h('input', { value: de.name, style: 'width:100%', 'aria-label': 'デッキ名', onchange: () => drawList(), oninput: (e) => { de.name = e.target.value; } });
     const total = Object.values(de.cards).reduce((a, b) => a + b, 0);
     const entries = Object.entries(de.cards).map(([id, n]) => ({ c: S.cardMap[id], n })).filter((x) => x.c);
     const groups = {};
@@ -508,9 +546,24 @@ function renderDeck() {
     entries.forEach((e) => { if (!e.c.types.includes('Land')) curve[Math.min(7, e.c.mv)] += e.n; });
     const mx = Math.max(1, ...curve);
     const errs = [];
-    barCount.textContent = `デッキ ${total}/${S.rules.minCards}`;
+    barCount.textContent = `デッキ ${total}/${S.rules.minCards}${deckDirty() ? '・未保存' : ''}`;
     barCount.className = total >= S.rules.minCards ? 'ok' : 'ng';
     if (total < S.rules.minCards) errs.push(`${S.rules.minCards}枚以上必要です（あと${S.rules.minCards - total}枚）`);
+    // 色ごとのマナ・シンボルの数と、その色を出せる土地の枚数。土地のない色は警告する
+    const pips = { W: 0, U: 0, B: 0, R: 0, G: 0 };
+    const srcs = { W: 0, U: 0, B: 0, R: 0, G: 0 };
+    for (const { c, n } of entries) {
+      if (c.types.includes('Land')) { for (const x of landColors(c)) srcs[x] += n; continue; }
+      for (const m of String(c.cost || '').match(/[WUBRG]/g) || []) pips[m] += n;
+    }
+    const used = Object.keys(pips).filter((x) => pips[x] > 0);
+    const lacking = used.filter((x) => !srcs[x]);
+    const manaInfo = used.length ? h('div', { class: 'mana-info' },
+      h('table', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'マナ・シンボル'), h('th', {}, 'その色の土地')),
+        used.map((x) => h('tr', { class: srcs[x] ? '' : 'ng' }, h('td', { html: `<span class="mana ${x}"></span> ${COLOR_JA[x]}` }), h('td', {}, pips[x]), h('td', {}, srcs[x] ? srcs[x] + '枚' : 'なし')))),
+      lacking.length ? h('div', { class: 'color-warn' }, `⚠ 色の警告: ${lacking.map((x) => COLOR_JA[x]).join('・')}のマナを出せる土地がありません（その色のカードを唱えられません）`) : null) : null;
+    // スマホの下部バーにも色の警告を短く出す
+    if (lacking.length) { barCount.textContent += ` ⚠${lacking.map((x) => COLOR_JA[x]).join('')}の土地なし`; barCount.className = 'ng'; }
     right.append(
       h('div', { class: 'row' }, sel),
       h('div', { style: 'margin:10px 0' }, name),
@@ -518,6 +571,8 @@ function renderDeck() {
       h('div', { class: 'curve' }, curve.map((n, i) => h('div', { style: `height:${(n / mx) * 100}%`, title: `${n}枚` }, h('span', {}, i === 7 ? '7+' : i)))),
       h('div', { style: 'height:12px' }),
       errs.length ? h('div', { class: 'errors' }, errs.join(' / ')) : h('div', { class: 'oklabel' }, '✓ デッキ枚数OK'),
+      manaInfo || '',
+      deckDirty() ? h('div', { class: 'dirty-note' }, '● 保存していない変更があります') : '',
       h('div', { class: 'deck-list' }, [['Creature', 'クリーチャー'], ['Spell', '呪文'], ['Land', '土地']].map(([k, label]) => groups[k] ? [
         h('h3', {}, `${label}（${groups[k].reduce((a, b) => a + b.n, 0)}）`),
         groups[k].sort((a, b) => a.c.mv - b.c.mv).map(({ c, n }) => {
@@ -534,16 +589,23 @@ function renderDeck() {
     );
   }
   async function saveDeck() {
-    const r = await api('/api/decks', 'POST', de);
+    let r;
+    try { r = await api('/api/decks', 'POST', { id: de.id, name: de.name, cards: de.cards }); } catch (e) { r = null; }
+    if (!r || !r.ok || !r.deck) { SFX.play('error'); toast('保存できませんでした: ' + ((r && r.error) || '通信エラー')); return; }
     de.id = r.deck.id;
-    await loadProfile();
-    toast(r.errors.length ? '保存しました（注意: ' + r.errors.join(' / ') + '）' : '保存しました', r.errors.length ? '' : 'info');
+    de.name = r.deck.name;
+    de.saved = deckSig(de);
+    await loadProfile().catch(() => {});
+    const errors = r.errors || [];
+    toast(errors.length ? '保存しました（注意: ' + errors.join(' / ') + '）' : '保存しました', errors.length ? '' : 'info');
     drawList();
   }
   async function delDeck() {
     if (!confirm(`デッキ「${de.name}」を削除しますか？`)) return;
-    await api('/api/decks/' + encodeURIComponent(de.id), 'DELETE');
-    await loadProfile();
+    let r;
+    try { r = await api('/api/decks/' + encodeURIComponent(de.id), 'DELETE'); } catch (e) { r = null; }
+    if (!r || !r.ok) { SFX.play('error'); toast('削除できませんでした: ' + ((r && r.error) || '通信エラー')); return; }
+    await loadProfile().catch(() => {});
     S.deckEdit = null;
     renderDeck();
   }
@@ -714,6 +776,7 @@ function passLabel(v) {
 }
 const actionLabel = (a) => (a.type === 'playLand' ? '土地を置く' : a.type === 'cast' ? (a.slots && a.slots.length ? '唱える（対象を選ぶ）' : '唱える') : a.type === 'activate' ? `能力を起動: ${a.cost}` : '使う');
 MOBILE_MQ.addEventListener('change', () => { if (S.screen === 'game') renderGame(); });
+LANDSCAPE_MQ.addEventListener('change', () => { if (S.screen === 'game') renderGame(); });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!$('#zoom').classList.contains('hidden')) { closeZoom(); return; }
@@ -877,13 +940,37 @@ function renderGame() {
       c.exileAtEnd ? h('div', { class: 'ctr', style: 'background:#b0503a', title: '次の終了ステップに追放される' }, '⌛') : null,
       label ? h('div', { class: 'att' }, label) : null);
   };
+  // 同じ名前で同じ状態（タップ・選べるかどうか等）の土地は1つに重ねて「×枚数」を出し、場所を節約する。
+  // 押したときは重ねたうちの1枚（どれも同じ）を使う
+  const groupLands = (lands) => {
+    const groups = [];
+    for (const c of lands) {
+      const plain = !c.damage && !c.counters && !c.attachedTo && !c.exileAtEnd && !(c.types || []).includes('Creature')
+        && !attackerIds.has(c.id) && !blockMap[c.id] && !v.battlefield.some((x) => x.attachedTo === c.id);
+      const key = plain ? [c.name, c.tapped ? 1 : 0, isTarget(c.id) ? 1 : 0, actionsFor(c.id).length].join('|') : 'solo:' + c.id;
+      const g = groups.find((x) => x.key === key);
+      if (g) g.cards.push(c); else groups.push({ key, cards: [c] });
+    }
+    return groups;
+  };
+  const landEl = (g) => {
+    const el = permEl(g.cards[0]);
+    if (g.cards.length > 1) {
+      el.classList.add('grp');
+      el.append(h('div', { class: 'gcount', title: `${g.cards[0].name} ${g.cards.length}枚` }, '×' + g.cards.length));
+    }
+    return el;
+  };
   const bfHalf = (p) => {
     const mine = v.battlefield.filter((c) => c.controller === p);
-    const lands = mine.filter((c) => c.types.includes('Land'));
+    const lands = groupLands(mine.filter((c) => c.types.includes('Land')));
     const perms = mine.filter((c) => !c.types.includes('Land'));
-    // --n: 欄の枚数（カードの大きさと欄の横幅の配分に使う。style.css 参照）
-    const zone = (kind, list) => h('div', { class: `zone ${kind} ${list.length ? '' : 'empty'}`, style: `--n:${Math.max(1, list.length)}` }, list.map(permEl));
-    return h('div', { class: `bf-half ${p === op ? 'opp' : 'me'}` }, zone('perms', perms), zone('lands', lands));
+    // --n: 欄の枚数（カードの大きさと欄の横幅の配分に使う。style.css 参照）。
+    // 傾けた（タップした）カードと重ねた束は横幅を少し多く取るので、そのぶん多めに数える
+    const width = (c) => (c.tapped ? 1.18 : 1);
+    const zone = (kind, list, fn, wf) => h('div', { class: `zone ${kind} ${list.length ? '' : 'empty'}`, style: `--n:${Math.max(1, list.reduce((t, x) => t + wf(x), 0)).toFixed(2)}` }, list.map(fn));
+    return h('div', { class: `bf-half ${p === op ? 'opp' : 'me'}` }, zone('perms', perms, permEl, width),
+      zone('lands', lands, landEl, (g) => width(g.cards[0]) + (g.cards.length > 1 ? 0.08 : 0)));
   };
   const zoneModal = (title, cards) => {
     const m = $('#modal');
@@ -1062,12 +1149,14 @@ function renderGame() {
     STEP_SHORT.map(([k, l]) => h('span', { class: v.step === k || (k === 'combatDamage' && v.step === 'firstStrikeDamage') ? 'on' : '' }, l)));
 
   const center = h('div', { class: 'center' }, h('div', { class: 'c-info' }, phases, v.stack.length ? stack : null), mobile ? null : prompt, mobile ? null : buttons);
-  const fmain = h('div', { class: 'fmain' }, pbar(op), bfHalf(op), center, bfHalf(me), pbar(me), hand);
+  // 横向きのスマホ: 高さが足りないので、ターン・ステップ表示とスタックは右の操作欄に入れ、盤面を広く使う
+  const sideCenter = mobile && LANDSCAPE_MQ.matches;
+  const fmain = h('div', { class: 'fmain' }, pbar(op), bfHalf(op), sideCenter ? null : center, bfHalf(me), pbar(me), hand);
   let actbar = null;
   if (mobile) {
     const menuBtn = h('button', { class: 'menu-btn', title: 'メニュー（ログ・投了）', 'aria-label': 'メニュー（ログ・投了）',
       onclick: () => openSheet('メニュー', gameMenuBody(S.view), null, 'game') }, '☰');
-    actbar = h('div', { class: 'actbar' }, prompt, h('div', { class: 'act-row' }, buttons, menuBtn));
+    actbar = h('div', { class: 'actbar' }, sideCenter ? center : null, prompt, h('div', { class: 'act-row' }, buttons, menuBtn));
   }
   const field = h('div', { class: 'field' }, fmain, actbar);
 
@@ -1127,7 +1216,10 @@ function renderGame() {
   } else if (dec && dec.kind === 'mulligan') {
     modal.innerHTML = '';
     const mul = v.players[me].mulligans;
+    const first = v.active === me;
     modal.append(h('div', { class: 'box mbox' }, h('h2', {}, mul ? `マリガン ${mul}回目（キープ後 ${mul}枚をライブラリーの下へ）` : '初期手札'),
+      h('div', { class: `mfirst ${first ? 'first' : 'second'}` }, h('b', {}, first ? 'あなたは先攻です' : 'あなたは後攻です'),
+        h('span', {}, first ? '（1ターン目はカードを引きません）' : '（相手が先にターンを始めます）')),
       h('div', { class: 'mbody' }, h('div', { class: 'mrow' }, v.players[me].hand.map((c) => cardEl(c)))),
       h('div', { class: 'row mfoot' }, h('button', { class: 'primary', onclick: () => { modal.classList.add('hidden'); act({ type: 'mulligan', keep: true }); } }, 'キープ'),
         h('button', { onclick: () => { modal.classList.add('hidden'); act({ type: 'mulligan', keep: false }); } }, 'マリガン'))));
