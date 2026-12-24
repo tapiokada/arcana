@@ -1393,6 +1393,7 @@ class Game {
 
   view(p) {
     const me = this.players[p];
+    const actions = this.legalActions(p);
     const dec = this.decision;
     let decision = null;
     if (dec) {
@@ -1431,7 +1432,10 @@ class Game {
       })),
       combat: this.combat ? { defender: this.combat.defender, attackers: this.combat.attackers.map((a) => ({ id: a.id, blockers: a.blockers, blocked: a.blocked })) } : null,
       decision,
-      actions: this.legalActions(p),
+      actions,
+      // 自分のメインで、まだ土地を置ける／唱えられる呪文があるのにパスしようとしたら確認するための目印
+      warnEndTurn: this.priority === p && this.active === p && !dec && !this.stack.length && (this.step === 'main1' || this.step === 'main2')
+        && actions.some((x) => x.type === 'playLand' || x.type === 'cast'),
       stops: [...me.stops],
       log: this.log.slice(-60),
     };
