@@ -1,16 +1,17 @@
 'use strict';
 // ヒューリスティックAI。Game インスタンスを直接参照して次のアクションを返す。
 // 難易度: easy（かんたん）/ normal（ふつう）/ hard（むずかしい）
-//   easy  : 基本の判断のみ。ときどき（約20%）甘い選択をし、相手ターン中の小技は使わない
+//   easy  : 基本の判断のみ。ときどき（約30%）甘い選択をし、除去の対象も深く考えない。相手ターン中の小技は使わない
 //   normal: 戦闘の損得・先制攻撃・威迫・コンバット・トリック・除去の使いどころなどを考える
-//   hard  : normal + 攻撃／ブロックを盤面の複製で1手先まで読み、除去は脅威度で選ぶ
+//   hard  : normal + 攻撃／ブロック／メインで唱える呪文の順番・対象／相手の攻撃中の除去を、
+//           盤面の複製で相手の次の戦闘まで読んで決める。除去は脅威度で選ぶ
 
 const { DEFAULT_STOPS } = require('./game');
 
 const LEVELS = {
-  easy: { key: 'easy', name: 'かんたん', blunder: 0.2, instants: false, tricks: false, lookahead: false, threat: false },
+  easy: { key: 'easy', name: 'かんたん', blunder: 0.3, instants: false, tricks: false, lookahead: false, threat: false, simple: true },
   normal: { key: 'normal', name: 'ふつう', blunder: 0, instants: true, tricks: true, lookahead: false, threat: false },
-  hard: { key: 'hard', name: 'むずかしい', blunder: 0, instants: true, tricks: true, lookahead: true, threat: true },
+  hard: { key: 'hard', name: 'むずかしい', blunder: 0, instants: true, tricks: true, lookahead: true, mainLook: true, instLook: true, threat: true },
   // 先読みの中で使う方針（再帰しない）。passive は呪文・能力を使わない（相手の手札は見えないので）
   sim: { key: 'sim', blunder: 0, instants: true, tricks: false, lookahead: false, threat: false },
   passive: { key: 'passive', blunder: 0, instants: false, tricks: false, lookahead: false, threat: false, passive: true },
@@ -18,7 +19,8 @@ const LEVELS = {
 // AIが優先権を受け取るステップ（相手の戦闘開始時にタップ呪文などを使う）
 const AI_STOPS = [...new Set([...DEFAULT_STOPS, 'opp_beginCombat'])];
 
-const SIM_SEEDS = [11, 29]; // 先読みで山札を切り直す回数（2通りの平均）
+const SIM_SEEDS = [11, 29, 47, 83]; // 先読みで山札を切り直す（複数通りの平均）
+const seedsFor = (L) => SIM_SEEDS.slice(0, L.seeds || 2);
 const HARMFUL = new Set(['damage', 'destroy', 'exile', 'bounce', 'tap', 'lose_life', 'discard', 'mill', 'counter', 'sacrifice', 'set_pt']);
 const HARMFUL_KW = new Set(['cant_block']);
 const isHarmfulEffect = (e) => HARMFUL.has(e.action) || (e.action === 'pump' && ((e.power || 0) < 0 || (e.toughness || 0) < 0 || (e.keywords || []).some((k) => HARMFUL_KW.has(k))));
@@ -151,7 +153,12 @@ function pickTarget(game, p, options, effs, L = LEVELS.normal) {
   if (harmful) {
     const cands = options.filter((id) => !mine(id));
     if (!cands.length) return null;
-    if (blunder) return cands[Math.floor(rnd(game) * cands.length)];
+    if (blunder || (L.simple && rnd(game) < 0.5)) {
+      // かんたん: 狙いを深く考えない（自分のもの以外から適当に）。タップ呪文はタップ済みを避ける程度
+      const pool = effs.some((e) => e.action === 'tap') ? cands.filter((id) => id[0] === 'p' || !game.cards[id].tapped) : cands;
+      const pp = pool.length ? pool : cands;
+      return pp[Math.floor(rnd(game) * pp.length)];
+    }
     const dmg = effs.find((e) => e.action === 'damage');
     if (dmg) {
       const amt = game.effectAmount ? safeAmount(game, dmg, p) : dmg.amount ?? 1;
@@ -374,12 +381,14 @@ function lookaheadAttack(game, p, d, L) {
   const seen = new Set();
   let bestSet = base, bestScore = -Infinity;
   const turn = game.turn;
+  const t0 = Date.now();
   for (const set of cands.slice(0, 14)) {
+    if (bestScore > -Infinity && Date.now() - t0 > 600) break; // 時間がかかりすぎるときは打ち切り
     const key = set.slice().sort().join(',');
     if (seen.has(key)) continue;
     seen.add(key);
     let total = 0;
-    for (const seed of SIM_SEEDS) {
+    for (const seed of seedsFor(L)) {
       const g = cloneGame(game, seed);
       const r = g.act(p, { type: 'declareAttackers', attackers: set });
       if (!r.ok) { total = -Infinity; break; }
@@ -420,13 +429,15 @@ function lookaheadBlock(game, p, L) {
   const seen = new Set();
   let best = base, bestScore = -Infinity;
   const turn = game.turn;
+  const t0 = Date.now();
   for (const set of cands.slice(0, 18)) {
+    if (bestScore > -Infinity && Date.now() - t0 > 600) break; // 時間がかかりすぎるときは打ち切り
     const key = set.map((x) => x.blocker + '>' + x.attacker).sort().join(',');
     if (seen.has(key)) continue;
     seen.add(key);
     if (game.validateBlocks(p, set)) continue;
     let total = 0;
-    for (const seed of SIM_SEEDS) {
+    for (const seed of seedsFor(L)) {
       const g = cloneGame(game, seed);
       const r = g.act(p, { type: 'declareBlockers', blocks: set });
       if (!r.ok) { total = -Infinity; break; }
@@ -480,6 +491,56 @@ function combatTrick(game, p, casts, acts, L) {
     run(g);
     const gain = evaluate(g, p) - baseScore - o.cost;
     if (gain > bestGain) { bestGain = gain; best = o.act; }
+  }
+  return best;
+}
+
+/**
+ * メイン・フェイズの先読み（むずかしい）: 唱えられる呪文それぞれ（と何もしない案）を複製した盤面で試し、
+ * 相手の次の戦闘が終わるまで進めて評価する。呪文の順番・除去の対象・取っておくかどうかを比べる。
+ */
+function lookaheadMain(game, p, casts, ok, pick, L) {
+  const base = pick ? { type: 'cast', cardId: pick.a.cardId, targets: pick.targets } : { type: 'pass' };
+  const keyOf = (a) => a.type === 'pass' ? 'pass' : game.cards[a.cardId].defId + ':' + (a.targets || []).map((t) => (t[0] === 'p' ? t : game.cards[t].defId + (game.cards[t].controller === p ? 'm' : 'o') + game.cards[t].damage)).join(',');
+  const cands = [base];
+  if (base.type !== 'pass') cands.push({ type: 'pass' });
+  for (const x of casts) {
+    if ((x.def.spellEffects || []).some((e) => e.action === 'counter' || e.action === 'game_draw')) continue;
+    // 全体除去・バイバ○ンなど worthCasting で慎重に判断しているものは、その判断を尊重する
+    if (!ok.includes(x) && ((x.def.spellEffects || []).some(wipeSubject) || (x.def.abilities || []).some((a) => a.type === 'triggered' && (a.effects || []).some((e) => e.action === 'lose_game')))) continue;
+    cands.push({ type: 'cast', cardId: x.a.cardId, targets: x.targets });
+    // 除去は別の対象（脅威度の高い順に2つ）も試す
+    if (x.a.slots.length === 1 && (x.def.spellEffects || []).some(isHarmfulEffect)) {
+      const opts = x.a.slots[0].options.filter((id) => id[0] !== 'p' && game.cards[id] && game.cards[id].controller !== p && game.isCreature(game.cards[id]) && id !== x.targets[0]);
+      opts.sort((a, b) => threat(game, b, p) - threat(game, a, p));
+      for (const t of opts.slice(0, 2)) cands.push({ type: 'cast', cardId: x.a.cardId, targets: [t] });
+    }
+  }
+  const seen = new Set();
+  const uniq = cands.filter((a) => { const k = keyOf(a); if (seen.has(k)) return false; seen.add(k); return true; });
+  if (uniq.length <= 1) return null;
+  return simChoose(game, p, uniq, L, afterNextCombat(game.turn), 12);
+}
+
+/** 候補の行動を複製した盤面で試し、until まで進めて一番評価の高いものを返す（先頭が通常の判断） */
+function simChoose(game, p, cands, L, until, limit = 12) {
+  const t0 = Date.now();
+  const lv = []; lv[p] = LEVELS.sim; lv[game.opp(p)] = LEVELS.passive;
+  let best = cands[0], bestScore = -Infinity;
+  for (let i = 0; i < cands.length && i < limit; i++) {
+    if (i > 1 && Date.now() - t0 > 400) break; // 時間がかかりすぎるときは打ち切り
+    const a = cands[i];
+    let total = 0;
+    const seeds = seedsFor(L);
+    for (const seed of seeds) {
+      const g = cloneGame(game, seed);
+      const r = g.act(p, a);
+      if (!r.ok) { total = -Infinity; break; }
+      runSim(g, lv, until, 500);
+      total += evaluate(g, p);
+    }
+    const sc = total / seeds.length + (i === 0 ? 0.6 : 0); // 同点なら通常の判断
+    if (sc > bestScore) { bestScore = sc; best = a; }
   }
   return best;
 }
@@ -667,7 +728,18 @@ function decide(game, p, L) {
     const atk = new Set(game.combat.attackers.map((a) => a.id));
     const rem = casts.find((x) => !x.def.isPermanent && x.targets.length === 1 && atk.has(x.targets[0])
       && x.def.spellEffects.some((e) => (['destroy', 'exile'].includes(e.action) && e.target) || (e.action === 'damage' && e.target && game.chars(game.cards[x.targets[0]]).toughness - game.cards[x.targets[0]].damage <= safeAmount(game, e, p))));
-    if (rem && value(game, rem.targets[0]) >= 6) return { type: 'cast', cardId: rem.a.cardId, targets: rem.targets };
+    if (L.instLook && !game._sim) {
+      // むずかしい: 攻撃者への除去を使うか・誰に使うかを先読みで決める
+      const cands = rem && value(game, rem.targets[0]) >= 6 ? [{ type: 'cast', cardId: rem.a.cardId, targets: rem.targets }, { type: 'pass' }] : [{ type: 'pass' }];
+      for (const x of casts) {
+        if (x.def.isPermanent || x.a.slots.length !== 1 || !x.def.spellEffects.some((e) => ['destroy', 'exile', 'damage', 'bounce'].includes(e.action) && e.target)) continue;
+        for (const t of x.a.slots[0].options.filter((id) => atk.has(id))) cands.push({ type: 'cast', cardId: x.a.cardId, targets: [t] });
+      }
+      if (cands.length > 1) {
+        const r = simChoose(game, p, cands, L, afterNextCombat(game.turn), 10);
+        if (r.type !== 'pass') return r;
+      }
+    } else if (rem && value(game, rem.targets[0]) >= 6) return { type: 'cast', cardId: rem.a.cardId, targets: rem.targets };
   }
   // 相手の戦闘開始時: タップ呪文で一番強い攻撃候補を止める
   if (L.instants && !myTurn && game.step === 'beginCombat') {
@@ -692,7 +764,9 @@ function decide(game, p, L) {
       // 除去は攻撃の前に（メイン1）
       if (game.step === 'main1') ok.sort((x, y) => isRemoval(y.def) - isRemoval(x.def));
       const pick = L.blunder && ok.length > 1 && rnd(game) < L.blunder ? ok[Math.floor(rnd(game) * ok.length)] : ok[0];
-      if (pick) return { type: 'cast', cardId: pick.a.cardId, targets: pick.targets };
+      const la = L.mainLook && !game._sim && casts.length ? lookaheadMain(game, p, casts, ok, pick, L) : null;
+      if (la && la.type !== 'pass') return la;
+      if (pick && !la) return { type: 'cast', cardId: pick.a.cardId, targets: pick.targets };
     }
     if (game.step === 'main1' && L.key === 'easy') {
       const eq = acts.find((a) => a.type === 'activate' && (game.def(game.cards[a.permId]).abilities[a.index].effects || []).some((e) => e.action === 'attach') && !game.cards[a.permId].attachedTo);
