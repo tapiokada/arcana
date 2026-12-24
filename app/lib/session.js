@@ -63,8 +63,18 @@ class Session {
       case 'online': return this.startOnline(m.mode, m.deckId, m.code);
       case 'cancel': case 'leaveMatch': this.leave(); return;
       case 'action': return this.localAction(m.action);
+      case 'ackEnd': return this.ackEnd(m);
       default: return this.error('不明な操作です');
     }
+  }
+
+  /** 結果画面の確認済みを記録する（別のブラウザで開き直したとき、実績の通知・結果画面を繰り返し出さない）
+   *  what: 'toasts'（実績の通知を表示した） | 'closed'（結果画面を閉じた） */
+  ackEnd(m) {
+    const e = this.lastEnd;
+    if (!e || m.endId !== e.endId) return;
+    if (m.what === 'toasts') e.toastsAcked = true;
+    else if (m.what === 'closed') { e.toastsAcked = true; e.closedAcked = true; }
   }
 
   /** 勝敗のついていない試合の最中か（新しい対戦を始める前に、今の試合を壊さないための確認） */

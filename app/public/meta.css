@@ -271,3 +271,10 @@ button.m-sell-risky { border-style: dashed; }
   .m-result .m-btns button { flex: 1 1 auto; min-width: 0; padding: 7px 8px; font-size: 13px; white-space: nowrap; }
   .m-result .m-btns button.m-next { flex-basis: 100%; }
 }
+/* デイリー: 未達成はボタンではなく文字だけ */
+.m-unmet { flex: none; min-width: 96px; text-align: center; font-size: 12px; color: var(--muted); white-space: nowrap; }
+/* 「受け取りへ」で移動したとき、デイリーの欄を少し光らせる */
+.m-daily { scroll-margin-top: 8px; }
+.m-daily.m-flash { animation: m-flash 1.4s ease-out; }
+@keyframes m-flash { 0%, 40% { box-shadow: 0 0 0 3px #ffcf4a, 0 0 18px #ffcf4a88; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .m-daily.m-flash { animation: none; } }

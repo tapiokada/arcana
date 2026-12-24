@@ -62,6 +62,11 @@ function onMsg(m) {
   if (m.t === 'status') {
     const prev = S.status.mode;
     S.status = m.status;
+    // 対戦中にロゴから投了して戻るとき: 試合が片付いたら（idle）指定の画面へ
+    if (S.leaveTo) {
+      if (m.status.mode !== 'match') { const to = S.leaveTo; S.leaveTo = null; S.matchEnd = null; S.view = null; $('#modal').classList.add('hidden'); go(to); toast('投了しました', 'info'); loadProfile().then(() => { renderWho(); if (S.screen === to) go(to); }); }
+      return;
+    }
     if (m.status.mode === 'match' && S.screen !== 'game') go('game');
     if (prev === 'match' && m.status.mode !== 'match' && S.screen === 'game' && !S.matchEnd) go('battle');
     if (S.screen === 'battle') renderBattle();
@@ -75,9 +80,15 @@ function onMsg(m) {
     if (S.screen === 'game') renderGame();
     if (fx) playFx(fx);
   } else if (m.t === 'error') { SFX.play('error'); toast(m.msg); }
+  else if (m.t === 'matchEnd' && S.leaveTo) { /* 投了して画面を離れるところなので結果画面は出さない（戦績には記録済み） */ }
   else if (m.t === 'matchEnd') {
+    // 結果画面を（別のブラウザで）閉じたことがある結果は、開き直しても出さない（盤面の「結果に戻る」で見られる）
+    // 同じ結果を再接続で受け取ったときは、閉じた状態・通知済みを引き継ぎ、音も鳴らさない
+    const again = S.matchEnd && S.matchEnd.endId === m.endId ? S.matchEnd : null;
+    if (m.closedAcked || (again && again.dismissed)) m.dismissed = true;
+    if (again && again.toasted) m.toasted = true;
     S.matchEnd = m;
-    SFX.play(m.draw ? 'turn' : m.won ? 'win' : 'lose');
+    if (!again && !m.closedAcked) SFX.play(m.draw ? 'turn' : m.won ? 'win' : 'lose');
     loadProfile().then(renderWho);
     if (S.screen === 'game') renderGame();
   }
@@ -100,6 +111,22 @@ function toast(msg, cls = '') {
     box.append(d);
   }
   d._timer = setTimeout(() => d.remove(), 4000);
+  placeToast();
+}
+// 対戦中は、盤面の上（相手のクリーチャー）に重ならないよう、トーストを操作欄のすぐ上に出す
+// （スマホ縦・タブレット: 下の操作欄の上 / PC: 手札の下寄り。横向きのスマホは style.css で左下に出す）
+function placeToast() {
+  const box = $('#toast');
+  box.style.top = ''; box.style.bottom = '';
+  // 結果画面・マリガンなどのモーダルを出しているときは、これまでどおり上に出す（下のボタンに重ねない）
+  if (S.screen !== 'game' || LANDSCAPE_MQ.matches || !$('#modal').classList.contains('hidden') || (S.matchEnd && !S.matchEnd.dismissed)) return;
+  const anchor = document.querySelector(isMobile() ? '#scr-game .actbar' : '#scr-game .handzone');
+  if (!anchor) return;
+  const r = anchor.getBoundingClientRect();
+  if (!r.height) return;
+  box.style.top = 'auto';
+  // スマホ・タブレット: 操作欄のすぐ上 / PC: 手札の下寄り（自分の情報バーに重ねない）
+  box.style.bottom = Math.max(8, Math.round(innerHeight - (isMobile() ? r.top : r.bottom) + (isMobile() ? 8 : 16))) + 'px';
 }
 
 async function loadProfile() {
@@ -140,6 +167,7 @@ function leaveFinishedMatch(to = 'top') {
 function go(screen) {
   // 別の画面へ移るときは、前の画面のスクロール位置を引き継がない
   if (S.screen !== screen) {
+    S.deckPicked = null;
     const mainEl = document.querySelector('main');
     if (mainEl) mainEl.scrollTop = 0;
     window.scrollTo(0, 0);
@@ -149,6 +177,7 @@ function go(screen) {
   closeSheet();
   document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('on', s.id === 'scr-' + screen));
   ({ top: renderTop, battle: renderBattle, deck: renderDeck, shop: renderShop, settings: renderSettings, game: renderGame })[screen]();
+  placeToast();
 }
 document.addEventListener('click', (e) => {
   // 手札のカードを選んでいる途中に、ほかの場所をクリックしたら選択を取り消す
@@ -158,6 +187,11 @@ document.addEventListener('click', (e) => {
   if (g && S.screen === 'deck' && g.dataset.go !== 'deck' && !confirmDiscardDeck()) return;
   if (g && S.status.mode === 'match' && matchFinished()) { leaveFinishedMatch(g.dataset.go); return; }
   if (g && S.status.mode !== 'match') go(g.dataset.go);
+  // 対戦中（勝敗がついていない）にロゴなどを押したら、投了して戻るか確認する（黙って何もしないと分かりにくい）
+  else if (g && S.status.mode === 'match' && S.view && S.view.winner === null) {
+    const to = g.dataset.go;
+    if (confirm(`対戦中です。投了して${to === 'top' ? 'トップ' : 'ほかの画面'}に戻りますか？`)) { closeSheet(); S.leaveTo = to; send({ t: 'leaveMatch' }); }
+  }
   if (!e.target.closest('#menu')) $('#menu').classList.add('hidden');
 });
 
@@ -238,6 +272,39 @@ document.addEventListener('click', (e) => {
   if (Date.now() < suppressClickUntil) { e.stopPropagation(); e.preventDefault(); suppressClickUntil = 0; }
 }, true);
 document.addEventListener('contextmenu', (e) => { if (lastPointerType !== 'mouse' && e.target.closest('.card')) e.preventDefault(); }, true);
+// ---------- 操作ボタンの押し間違い防止 ----------
+// 操作欄（.act-guard）のボタンの意味が変わった直後（新しい選択・ステップ）は ACT_LOCK_MS のあいだ押しても無視する。
+// 例: 「戦闘へ」を2回すばやく押すと、2回目が同じ場所に出た「攻撃しない」に当たって攻撃できなくなる。
+// また、ボタンが変わる前に押し始めた指・マウスのクリックも無視する
+const ACT_LOCK_MS = 400;
+const actGuard = { key: null, changedAt: 0, lockUntil: 0, downAt: 0, timer: null };
+document.addEventListener('pointerdown', (e) => { if (e.target.closest && e.target.closest('.act-guard')) actGuard.downAt = performance.now(); }, true);
+document.addEventListener('click', (e) => {
+  const g = e.target.closest && e.target.closest('.act-guard');
+  if (!g || !e.target.closest('button')) return;
+  const now = performance.now();
+  const early = now < actGuard.lockUntil;
+  // e.detail > 0: マウス・タッチのクリック（キーボードでの決定は押し始めの時刻がない）
+  const stale = e.detail > 0 && actGuard.downAt && actGuard.downAt < actGuard.changedAt;
+  if (early || stale) { e.stopPropagation(); e.preventDefault(); }
+}, true);
+// 操作欄の意味（key）が変わったら短い時間だけ受け付けない。lock だけ指定すると、いまから ACT_LOCK_MS 受け付けない
+function actGuardUpdate(key) {
+  const now = performance.now();
+  if (key !== undefined && key !== actGuard.key) {
+    const first = actGuard.key === null;
+    actGuard.key = key;
+    if (!first) { actGuard.changedAt = now; actGuard.lockUntil = Math.max(actGuard.lockUntil, now + ACT_LOCK_MS); }
+  } else if (key === undefined) actGuard.lockUntil = Math.max(actGuard.lockUntil, now + ACT_LOCK_MS);
+  actGuardPaint();
+}
+// 受け付けないあいだは、操作欄のボタンを少し薄くして知らせる
+function actGuardPaint() {
+  const left = actGuard.lockUntil - performance.now();
+  for (const el of document.querySelectorAll('.act-guard')) el.classList.toggle('act-cool', left > 0);
+  clearTimeout(actGuard.timer);
+  if (left > 0) actGuard.timer = setTimeout(actGuardPaint, left + 5);
+}
 function addLongPress(el, c) {
   let timer = null;
   let sx = 0, sy = 0;
@@ -325,6 +392,15 @@ function fxFromViews(a, b) {
   });
   return { shows: fresh.slice(-3), life };
 }
+// PC のライフ増減の表示（盤面を描き直しても続きから表示する）
+const LDELTA_MS = 1600;
+const lifeDelta = [null, null];
+function lifeDeltaEl(i) {
+  const x = lifeDelta[i];
+  const age = x ? Date.now() - x.at : Infinity;
+  if (age >= LDELTA_MS) return null;
+  return h('span', { class: `ldelta ${x.cls}`, 'aria-hidden': 'true', style: `animation-delay:-${age}ms` }, x.text);
+}
 const showQueue = [];
 let showBusy = false;
 function playFx(fx) {
@@ -335,6 +411,16 @@ function playFx(fx) {
     const bar = document.querySelector(`.pbar[data-p="${i}"]`);
     if (!bar) return;
     const lifeEl = bar.querySelector('.life') || bar;
+    if (!isMobile()) {
+      // PC: 情報バーの中、ライフの数字のすぐ右に並べて出す（名前に重ならないよう、名前を少し右へずらす）
+      lifeDelta[i] = { text: (d < 0 ? '−' : '+') + Math.abs(d), cls: d < 0 ? 'minus' : 'plus', at: Date.now() };
+      const old = bar.querySelector('.ldelta');
+      const el = lifeDeltaEl(i);
+      if (old) old.replaceWith(el); else if (el) lifeEl.after(el);
+      setTimeout(() => { if (lifeDelta[i] && Date.now() - lifeDelta[i].at >= LDELTA_MS) { lifeDelta[i] = null; const x = document.querySelector(`.pbar[data-p="${i}"] .ldelta`); if (x) x.remove(); } }, LDELTA_MS + 20);
+      if (d < 0 && !REDUCED_MOTION.matches) bar.classList.add('shake');
+      return;
+    }
     const r = lifeEl.getBoundingClientRect();
     // ライフの数字のすぐ右、情報バーの高さの中に出す（上に飛ばすと画面上のバーに隠れるため）
     const f = h('div', { class: `lifefx inbar ${d < 0 ? 'minus' : 'plus'}`, style: `left:${Math.round(r.right + 4)}px;top:${Math.round(r.top + r.height / 2)}px` }, (d < 0 ? '−' : '+') + Math.abs(d));
@@ -390,9 +476,14 @@ function renderTop() {
 function deckSelect(id) {
   const sel = h('select', { id });
   for (const d of S.profile.decks) sel.append(h('option', { value: d.id }, `${d.name}（${d.count}枚）${d.errors.length ? ' ※不正' : ''}`));
+  // 前回のデッキが使えない（カードを売って不正になった等）なら、使える最初のデッキを選んでおく
+  // （この画面で自分で選び直したデッキは、不正でもそのまま選んで理由を出す）
   const last = localStorage.getItem('lastDeck');
-  if (last && S.profile.decks.some((d) => d.id === last)) sel.value = last;
-  sel.onchange = () => localStorage.setItem('lastDeck', sel.value);
+  const lastDeck = S.profile.decks.find((d) => d.id === last);
+  const firstOk = S.profile.decks.find((d) => !d.errors.length);
+  if (lastDeck && (S.deckPicked === last || !lastDeck.errors.length || !firstOk)) sel.value = last;
+  else if (firstOk) sel.value = firstOk.id;
+  sel.onchange = () => { localStorage.setItem('lastDeck', sel.value); S.deckPicked = sel.value; if (S.screen === 'battle') renderBattle(); };
   return sel;
 }
 // 中継サーバーにつながるか（対戦メニューを開くたびに軽く確かめる。15秒以内の結果は使い回す）
@@ -417,12 +508,16 @@ function renderBattle() {
   const st = S.status;
   const sel = deckSelect('battle-deck');
   const deckId = () => sel.value;
-  const busy = st.mode !== 'idle';
+  // 選んだデッキが不正なら、対戦を始めるボタンを押せなくして理由を出す
+  const curDeck = S.profile.decks.find((d) => d.id === sel.value);
+  const deckBad = !curDeck ? 'デッキがありません。デッキ作成で作ってください' : curDeck.errors.length ? `このデッキは使えません: ${curDeck.errors.join(' / ')}` : '';
+  const busy = st.mode !== 'idle' || !!deckBad;
   const code = h('input', { placeholder: 'ルームコード', size: 10, style: 'text-transform:uppercase' });
   const aiPanel = h('div', { class: 'panel ai-panel' });
   el.append(
     h('h2', {}, '① 対戦'),
-    h('div', { class: 'row', style: 'margin-bottom:16px' }, '使用デッキ: ', sel, h('button', { 'data-go': 'deck' }, 'デッキ編集')),
+    h('div', { class: 'row', style: deckBad ? 'margin-bottom:6px' : 'margin-bottom:16px' }, '使用デッキ: ', sel, h('button', { 'data-go': 'deck' }, 'デッキ編集')),
+    deckBad ? h('p', { class: 'deck-bad', role: 'alert' }, '⚠ ', deckBad, '（ほかのデッキを選ぶか、デッキ作成で直してください）') : null,
     h('div', { class: 'battle-grid' },
       aiPanel,
       h('div', { class: 'panel' }, h('h3', {}, '通信対戦'),
@@ -445,7 +540,8 @@ function renderBattle() {
         onclick: () => { localStorage.setItem('aiLevel', l.key); drawAI(); },
       }, l.name))),
       h('p', { class: 'muted ai-note' }, LV_NOTE[cur] || ''),
-      h('button', { class: 'primary', disabled: busy, onclick: () => send({ t: 'startAI', deckId: deckId(), level: cur }) }, '対戦開始'));
+      h('button', { class: 'primary', disabled: busy, title: deckBad || null, onclick: () => send({ t: 'startAI', deckId: deckId(), level: cur }) }, '対戦開始'));
+    if (deckBad && st.mode === 'idle') aiPanel.append(h('p', { class: 'muted ai-note deck-bad-note' }, '※ 上の「使用デッキ」で使えるデッキを選ぶと対戦を始められます'));
     const camp = S.campaign;
     aiPanel.append(h('h3', { class: 'ai-camp-title' }, 'キャンペーン'),
       h('p', { class: 'muted' }, '個性的な相手と順番に対戦します。初めて勝つと報酬がもらえます。'));
@@ -876,7 +972,8 @@ function hlTarget(id, on) {
     if (el.dataset.tid.split(' ').includes(id)) el.classList.toggle('tgt-hl', on);
   }
 }
-const act = (action) => send({ t: 'action', action });
+// 送った直後も、返事の画面が届くまでの連打で同じ操作を2回送らないように少しのあいだ操作欄を止める
+const act = (action) => { send({ t: 'action', action }); if (action.type !== 'setStops') actGuardUpdate(); };
 const STEP_NAME = Object.fromEntries(STEP_SHORT);
 const STEP_ORDER = STEP_SHORT.map(([k]) => k);
 // 「次へ」ボタンに、押したあとどこへ進むかを書く
@@ -1116,6 +1213,7 @@ function renderGame() {
     const pool = Object.entries(pl.pool).filter(([, n]) => n > 0).map(([c, n]) => `<span class="mana ${c}">${n}</span>`).join('');
     return h('div', { class: `pbar ${v.active === p ? 'active-turn' : ''} ${hasPrio(p) ? 'has-prio' : ''} ${t ? 'targetable' : ''}`, 'data-p': p, 'data-tid': pid, onclick: t ? () => pickTarget(pid) : null },
       h('span', { class: 'life', title: 'ライフ' }, '♥ ' + pl.life),
+      mobile ? null : lifeDeltaEl(p),
       h('span', { class: 'nm' }, pl.name + (p === me && !mobile ? '（あなた）' : '')),
       hasPrio(p) ? h('span', { class: 'prio', title: '優先権（いま行動できるプレイヤー）' }, mobile ? '●' : '●優先権') : null,
       h('span', { class: 'muted cnt' }, mobile ? `手札${pl.handCount}` : `手札 ${pl.handCount}`),
@@ -1306,6 +1404,10 @@ function renderGame() {
       onclick: () => openSheet('メニュー', gameMenuBody(S.view), null, 'game') }, '☰');
     actbar = h('div', { class: 'actbar' }, sideCenter ? center : null, prompt, h('div', { class: 'act-row' }, buttons, menuBtn));
   }
+  // 操作欄の意味が、自分の操作以外で変わったか（ステップ・優先権・スタック・相手やゲームからの選択の要求）。
+  // 手札のカードを選ぶなど自分で変えたときは止めない（すばやい操作のじゃまをしない）
+  prompt.classList.add('act-guard'); buttons.classList.add('act-guard');
+  const guardKey = [v.turn, v.step, v.priority, v.stack.length, v.winner, dec ? dec.kind : v.decision ? 'wait' : ''].join('|');
   const field = h('div', { class: 'field' }, fmain, actbar);
 
   const log = h('div', { class: 'log' }, v.log.slice().reverse().map((l) => h('div', {}, l)));
@@ -1314,6 +1416,7 @@ function renderGame() {
   else pv.append(h('div', { class: 'muted', style: 'align-self:center' }, 'カードにマウスを乗せると拡大表示'));
   const side = mobile ? null : h('div', { class: 'side' }, pv, log, h('div', { class: 'tools' }, ...gameTools(v, false)));
   el.append(h('div', { class: 'board' }, field, side));
+  actGuardUpdate(guardKey);
   layoutBattlefield();
   if (sheetOpen('game')) { const b = $('#sheet .sheet-body'); if (b) b.replaceChildren(...gameMenuBody(v).filter(Boolean)); }
 
@@ -1341,7 +1444,7 @@ function renderGame() {
           cardEl(g.card, { cls: g.ids.includes(sel) ? 'selected' : 'can-act', onclick: () => { ui.searchSel = g.ids[0]; renderGame(); } }),
           h('div', { class: g.ids.length > 1 ? 'count-badge' : 'count-badge zero' }, '×' + g.ids.length)));
       })())),
-      h('div', { class: 'row mfoot' },
+      h('div', { class: 'row mfoot act-guard' },
         h('button', { class: 'primary', disabled: !sel, onclick: () => { modal.classList.add('hidden'); act({ type: 'searchLibrary', id: sel }); } }, sel ? `「${(dec.cards.find((c) => c.id === sel) || {}).name}」に決定` : '決定'),
         dec.optional ? h('button', { onclick: () => { modal.classList.add('hidden'); act({ type: 'searchLibrary', id: null }); } }, '見つからなかったことにする') : null)));
     modal.classList.remove('hidden');
@@ -1359,7 +1462,7 @@ function renderGame() {
           cardEl(c, { cls: down ? '' : 'can-act', onclick: () => { down ? ui.scryBottom.delete(c.id) : ui.scryBottom.add(c.id); renderGame(); } }),
           h('div', { class: 'under', style: `font-weight:700;color:${down ? '#ff9c9c' : 'var(--ok)'}` }, down ? '↓ 一番下へ' : '↑ 上に残す'));
       }))),
-      h('div', { class: 'row mfoot' }, h('button', { class: 'primary', onclick: () => { modal.classList.add('hidden'); act({ type: 'scry', bottom: [...ui.scryBottom] }); } }, '決定'))));
+      h('div', { class: 'row mfoot act-guard' }, h('button', { class: 'primary', onclick: () => { modal.classList.add('hidden'); act({ type: 'scry', bottom: [...ui.scryBottom] }); } }, '決定'))));
     modal.classList.remove('hidden');
     modal.onclick = null;
   } else if (dec && dec.kind === 'mulligan') {
@@ -1370,7 +1473,7 @@ function renderGame() {
       h('div', { class: `mfirst ${first ? 'first' : 'second'}` }, h('b', {}, first ? 'あなたは先攻です' : 'あなたは後攻です'),
         h('span', {}, first ? '（1ターン目はカードを引きません）' : '（相手が先にターンを始めます）')),
       h('div', { class: 'mbody' }, h('div', { class: 'mrow' }, v.players[me].hand.map((c) => cardEl(c)))),
-      h('div', { class: 'row mfoot' }, h('button', { class: 'primary', onclick: () => { modal.classList.add('hidden'); act({ type: 'mulligan', keep: true }); } }, 'キープ'),
+      h('div', { class: 'row mfoot act-guard' }, h('button', { class: 'primary', onclick: () => { modal.classList.add('hidden'); act({ type: 'mulligan', keep: true }); } }, 'キープ'),
         h('button', { onclick: () => { modal.classList.add('hidden'); act({ type: 'mulligan', keep: false }); } }, 'マリガン'))));
     modal.classList.remove('hidden');
     modal.onclick = null;
@@ -1380,6 +1483,7 @@ function renderGame() {
     // 墓地表示などはそのまま、マリガン後は閉じる
     if (modal.querySelector('.result') || modal.textContent.includes('初期手札') || modal.textContent.includes('マリガン') || modal.textContent.includes('占術') || modal.textContent.includes('ライブラリーを探す')) modal.classList.add('hidden');
   }
+  actGuardPaint();
 }
 
 // ---------- カード名の横幅調整 ----------

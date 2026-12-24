@@ -44,14 +44,24 @@ function metaGuide(p) {
   const claimable = daily.quests.filter((q) => q.progress >= q.goal && !q.claimed);
   const nextStage = metaNextStage();
   if (t.n === 0) tips.push(nextStage ? [`まずはキャンペーン${nextStage.no}「${nextStage.name}」に挑戦しよう（かんたんなAI対戦）`, '対戦へ', 'battle'] : ['まずはAI対戦で1勝してみよう', '対戦へ', 'battle']);
-  if (claimable.length) tips.push([`達成したクエストが${claimable.length}つあります。下の「デイリー」で報酬を受け取ろう`, null, null]);
+  if (claimable.length) tips.push([`達成したクエストが${claimable.length}つあります。「デイリー」で報酬を受け取ろう`, '受け取りへ', '#daily']);
   if (t.n > 0 && nextStage) tips.push([`キャンペーン${nextStage.no}「${nextStage.name}」に挑戦しよう（初回クリア報酬: ${nextStage.reward}）`, '対戦へ', 'battle']);
   if (t.n > 0 && !daily.firstWinDone) tips.push([`今日の初勝利で +100 G のボーナス`, '対戦へ', 'battle']);
   if (p.gold >= (S.packPrice || 150)) tips.push(['ゴールドがたまりました。パックを買ってデッキを強化しよう', 'ショップへ', 'shop']);
   if (t.n > 0 && t.n < 5 && p.decks.length <= 3) tips.push(['手に入れたカードでデッキを組み替えてみよう', 'デッキ作成へ', 'deck']);
   if (!tips.length) tips.push(['デイリークエストを進めて、ゴールドをためよう', '対戦へ', 'battle']);
   return h('div', { class: 'm-guide' }, h('span', { class: 'm-guide-label' }, '次にやること'),
-    tips.slice(0, 2).map(([txt, btn, g]) => h('div', { class: 'm-guide-item' }, h('span', {}, txt), btn ? h('button', { class: 'primary small', 'data-go': g }, btn) : null)));
+    tips.slice(0, 2).map(([txt, btn, g]) => h('div', { class: 'm-guide-item' }, h('span', {}, txt),
+      !btn ? null : g === '#daily' ? h('button', { class: 'primary small', onclick: metaScrollDaily }, btn) : h('button', { class: 'primary small', 'data-go': g }, btn))));
+}
+/** トップ画面: デイリーの欄までスクロールして、少しのあいだ光らせる */
+function metaScrollDaily() {
+  const d = $('#m-daily');
+  if (!d) return;
+  d.scrollIntoView({ behavior: REDUCED_MOTION.matches ? 'auto' : 'smooth', block: 'start' });
+  d.classList.remove('m-flash'); void d.offsetWidth; d.classList.add('m-flash');
+  const b = d.querySelector('.m-claim');
+  if (b) b.focus({ preventScroll: true });
 }
 
 /** キャンペーンで次に挑戦できる（未クリアで解放済みの）ステージ。S.campaign が未取得なら null */
@@ -73,7 +83,7 @@ function metaRefreshCampaign() {
 
 function metaDailyPanel(p) {
   const d = p.daily || { quests: [] };
-  return h('div', { class: 'panel m-panel' },
+  return h('div', { class: 'panel m-panel m-daily', id: 'm-daily' },
     h('h3', {}, 'デイリー', h('span', { class: 'm-sub' }, `${d.date || ''} ・ 毎日0時に更新`)),
     h('div', { class: 'm-firstwin ' + (d.firstWinDone ? 'done' : '') }, d.firstWinDone ? '✔ 本日の初勝利ボーナス 獲得済み' : '★ 本日の初勝利で +100 G'),
     d.quests.map((q) => {
@@ -82,8 +92,9 @@ function metaDailyPanel(p) {
         h('div', { class: 'm-quest-head' }, h('span', { class: 'm-quest-desc' }, q.desc), h('span', { class: 'm-quest-num' }, `${q.progress}/${q.goal}`)),
         h('div', { class: 'm-quest-row' }, metaBar((q.progress / q.goal) * 100, done ? 'ok' : ''),
           q.claimed ? h('span', { class: 'm-claimed' }, '受取済')
-            : h('button', { class: 'm-claim ' + (done ? 'primary small' : 'small'), disabled: !done, onclick: metaClaim(q), title: `報酬 ${q.reward} G` },
-              done ? `受け取る ${q.reward}G` : '未達成')));
+            : done ? h('button', { class: 'm-claim primary small', onclick: metaClaim(q), title: `報酬 ${q.reward} G` }, `受け取る ${q.reward}G`)
+              // 未達成はボタンに見えないよう、ただの文字で出す
+              : h('span', { class: 'm-unmet', title: `達成すると ${q.reward} G` }, `未達成・${q.reward}G`)));
     }));
 }
 
@@ -154,7 +165,9 @@ function renderResultModal(modal) {
     const key = m.endId ? `toasted:${m.endId}` : null;
     let seen = false;
     try { seen = !!(key && sessionStorage.getItem(key)); if (key) sessionStorage.setItem(key, '1'); } catch { /* 保存できない環境では毎回出す */ }
-    if (!seen) metaToastAchievements(m.achievements);
+    // 別のブラウザ（別の端末）で通知・結果画面を確認済みなら出さない（サーバーが覚えている）
+    if (!seen && !m.toastsAcked) metaToastAchievements(m.achievements);
+    if (!m.toastsAcked && m.endId) { m.toastsAcked = true; send({ t: 'ackEnd', endId: m.endId, what: 'toasts' }); }
   }
   // 同じ結果を描き直さない（開封演出のやり直しやスクロール位置のリセットを防ぐ）
   if (modal.querySelector('.m-result') && modal._metaEnd === m && !modal.classList.contains('hidden')) return;
@@ -163,6 +176,8 @@ function renderResultModal(modal) {
   const title = { win: 'VICTORY', loss: 'DEFEAT', draw: 'DRAW' }[res];
   const close = () => { modal.classList.add('hidden'); S.matchEnd = null; S.view = null; };
   const opp = `${m.opponent || (m.kind === 'ai' ? 'AI' : '相手')}${m.oppColors && m.oppColors.length ? `（${colorsJa(m.oppColors)}）` : ''}`;
+  // キャンペーンの初回クリア報酬のゴールドも内訳と合計に含める（カード・パックの報酬は下のキャンペーン欄）
+  const campGold = (m.campaign && m.campaign.firstClear && m.campaign.gold) || 0;
   const rows = (m.breakdown || []).map((b) => h('div', { class: 'm-rw' }, h('span', {}, b.achievement ? '🏆 ' : '', b.label), h('b', {}, `+${b.gold} G`)));
   modal.innerHTML = '';
   // 縦向き: 上から順に並べる。横向きのスマホ（高さが低い）: 左に見出し・理由・概要、右に報酬とボタン（meta.css）
@@ -175,7 +190,8 @@ function renderResultModal(modal) {
     h('div', { class: 'm-res-body' }, h('div', { class: 'm-rewards' },
       h('div', { class: 'm-rw-title' }, '報酬'),
       m.valid === false ? h('div', { class: 'm-invalid' }, m.invalidReason) : rows,
-      h('div', { class: 'm-rw total' }, h('span', {}, '合計'), h('b', {}, `+${m.reward || 0} G`)),
+      campGold ? h('div', { class: 'm-rw' }, h('span', {}, 'キャンペーン初クリア'), h('b', {}, `+${campGold} G`)) : null,
+      h('div', { class: 'm-rw total' }, h('span', {}, '合計'), h('b', {}, `+${(m.reward || 0) + campGold} G`)),
       h('div', { class: 'm-gold-now' }, `所持 ${(m.gold || 0).toLocaleString()} G`)),
     m.campaign ? h('div', { class: 'm-rewards m-campaign' }, h('div', { class: 'm-rw-title' }, `キャンペーン「${m.campaign.name}」${m.campaign.firstClear ? '初クリア！' : 'クリア'}`),
       m.campaign.firstClear ? h('div', { class: 'm-rw' }, h('span', {}, '初回クリア報酬'), h('b', {}, m.campaign.text || '')) : h('div', { class: 'm-gold-now' }, '初回クリア報酬は受け取り済みです'),
@@ -189,7 +205,7 @@ function renderResultModal(modal) {
       m.next ? h('button', { class: 'primary m-next', onclick: () => { close(); S.campaign = null; send(m.next); } }, `次のステージへ（${m.campaign.next}）`) : null,
       m.again ? h('button', { class: m.next ? '' : 'primary', onclick: () => { close(); send(m.again); } }, m.next ? 'もう一度' : [h('span', { class: 'm-btn-long' }, 'もう一度（同じ設定で）'), h('span', { class: 'm-btn-short' }, 'もう一度')]) : null,
       h('button', { class: m.again || m.next ? '' : 'primary', onclick: () => { close(); send({ t: 'leaveMatch' }); go('top'); } }, 'トップへ戻る'),
-      h('button', { onclick: () => { m.dismissed = true; modal.classList.add('hidden'); } }, '盤面を見る'))));
+      h('button', { onclick: () => { m.dismissed = true; modal.classList.add('hidden'); if (m.endId) send({ t: 'ackEnd', endId: m.endId, what: 'closed' }); } }, '盤面を見る'))));
   modal.classList.remove('hidden');
   modal.onclick = null;
 }

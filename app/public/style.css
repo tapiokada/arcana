@@ -522,3 +522,13 @@ button.relay-off { opacity: .8; }
 .prompt .chips button.tchip.armed small { font-size: 11px; opacity: .85; font-weight: 500; }
 /* 横向きのスマホ: 結果などのモーダルを開いている間は、通知を上に出す（下のボタンに重ねない） */
 @media (max-height: 500px) { body[data-screen="game"] #modal:not(.hidden) ~ #toast { top: 6px; bottom: auto; } }
+/* 操作欄のボタンの意味が変わった直後（押し間違い防止で少しのあいだ受け付けない）: 少し薄くして知らせる */
+.act-guard button { transition: opacity .12s; }
+.act-guard.act-cool button { opacity: .55; }
+/* PC: ライフの増減はライフの数字のすぐ右に並べて出す（名前などの文字に重ならない） */
+.pbar .ldelta { font-size: 20px; font-weight: 900; font-family: system-ui, sans-serif; margin-left: -6px; padding: 0 6px; border-radius: 8px; background: #0d0e14d9; line-height: 1.2; animation: ldelta 1.6s ease-out forwards; }
+.pbar .ldelta.minus { color: #ff6a5a; } .pbar .ldelta.plus { color: #6fe29a; }
+@keyframes ldelta { 0% { opacity: 0; transform: scale(.8); } 12% { opacity: 1; transform: scale(1.15); } 25%, 80% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pbar .ldelta { animation: lifefade 1.6s forwards; } }
+/* 対戦メニュー: 選んだデッキが不正なときの注意 */
+.deck-bad { margin: 0 0 14px; padding: 8px 12px; border-radius: 8px; background: #3a1f24; border: 1px solid var(--danger); color: #ffb4b4; font-size: 14px; overflow-wrap: anywhere; }
