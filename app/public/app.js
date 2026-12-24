@@ -933,7 +933,17 @@ function renderGame() {
     } else {
       prompt.append(myTurn ? `あなたの${v.stepJa}ステップ` : `相手の${v.stepJa}ステップ — 対応できます`);
       if (v.actions.length) prompt.append(h('span', { class: 'muted hint' }, mobile ? '　（光るカードをタップして使う）' : '　（金色に光るカードを使えます）'));
-      buttons.append(h('button', { class: 'primary', onclick: () => act({ type: 'pass' }) }, passLabel(v)));
+      // 第2メインで、まだ土地を置ける／唱えられるのにターンを終えようとしたら1回だけ確認する
+      const warnKey = `${v.turn}:${v.step}`;
+      if (v.warnEndTurn && v.step === 'main2' && S.ui.endWarned !== warnKey) {
+        buttons.append(h('button', { class: 'primary', onclick: () => {
+          S.ui.endWarned = warnKey;
+          toast('まだ使えるカードがあります（金色に光っています）。もう一度押すとターンを終了します', 'info');
+          renderGame();
+        } }, passLabel(v)));
+      } else {
+        buttons.append(h('button', { class: 'primary', onclick: () => act({ type: 'pass' }) }, S.ui.endWarned === warnKey && v.warnEndTurn ? 'それでもターン終了' : passLabel(v)));
+      }
     }
   } else {
     prompt.append(h('span', { class: 'muted' }, '相手の行動を待っています…'));
