@@ -126,7 +126,7 @@ function renderResultModal(modal) {
   const title = { win: 'VICTORY', loss: 'DEFEAT', draw: 'DRAW' }[res];
   const close = () => { modal.classList.add('hidden'); S.matchEnd = null; S.view = null; };
   const opp = `${m.kind === 'ai' ? 'AI' : m.opponent || '相手'}${m.oppColors && m.oppColors.length ? `（${colorsJa(m.oppColors)}）` : ''}`;
-  const rows = (m.breakdown || []).map((b) => h('div', { class: 'm-rw' }, h('span', {}, b.label), h('b', {}, `+${b.gold} G`)));
+  const rows = (m.breakdown || []).map((b) => h('div', { class: 'm-rw' }, h('span', {}, b.achievement ? '🏆 ' : '', b.label), h('b', {}, `+${b.gold} G`)));
   modal.innerHTML = '';
   modal.append(h('div', { class: 'box m-result' },
     h('div', { class: `result ${res === 'win' ? 'win' : res === 'draw' ? 'draw' : 'lose'}` }, title),
@@ -143,8 +143,6 @@ function renderResultModal(modal) {
       m.quests.some((q) => q.done) ? h('div', { class: 'm-gold-now' }, '達成したクエストの報酬はトップ画面で受け取れます') : null,
       m.quests.map((q) => h('div', { class: 'm-qrow' + (q.done ? ' done' : '') },
         h('span', {}, q.desc), h('b', {}, q.done ? `達成！ ${q.reward} G` : `${q.progress}/${q.goal}（+${q.add}）`)))) : null,
-    m.achievements && m.achievements.length ? h('div', { class: 'm-rewards' }, h('div', { class: 'm-rw-title' }, '実績を解除'),
-      m.achievements.map((a) => h('div', { class: 'm-qrow done' }, h('span', {}, `🏆 ${a.name}`), h('b', {}, `+${a.reward} G`)))) : null,
     h('div', { class: 'm-btns' },
       m.again ? h('button', { class: 'primary', onclick: () => { close(); send(m.again); } }, 'もう一度（同じ設定で）') : null,
       h('button', { class: m.again ? '' : 'primary', onclick: () => { close(); send({ t: 'leaveMatch' }); go('top'); } }, 'トップへ戻る'),
