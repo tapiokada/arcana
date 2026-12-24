@@ -267,6 +267,7 @@ function closeSheet() {
 const sheetOpen = (kind) => !$('#sheet').classList.contains('hidden') && $('#sheet').dataset.kind === kind;
 
 // ---------- 相手の行動・ライフ変化の演出 ----------
+const recentShown = new Map();
 // 古いビューと新しいビューを比べて、相手が唱えた呪文・出したパーマネントと、ライフの増減を取り出す
 function fxFromViews(a, b) {
   const me = b.you;
@@ -286,7 +287,15 @@ function fxFromViews(a, b) {
     shows.push({ card: c, label: '相手が戦場に出した' });
   }
   const life = b.players.map((p, i) => p.life - a.players[i].life);
-  return { shows: shows.slice(-3), life };
+  // 唱えた呪文が解決して戦場に出たとき、同じカードを2回見せない（直近8秒に見せた名前は省く）
+  const now = Date.now();
+  for (const [k, t] of recentShown) if (now - t > 8000) recentShown.delete(k);
+  const fresh = shows.filter((x) => {
+    if (x.label === '相手が戦場に出した' && recentShown.has(x.card.name)) return false;
+    recentShown.set(x.card.name, now);
+    return true;
+  });
+  return { shows: fresh.slice(-3), life };
 }
 const showQueue = [];
 let showBusy = false;
