@@ -6,6 +6,7 @@ const { chooseAction } = require('../../engine/ai');
 const { normalizeDef, validateSet, FORMAT } = require('../../engine/cards');
 const { expandDeck, buildAIDeck, validateDeck } = require('./decks');
 const { PROTOCOL } = require('../../server/relay');
+const { MatchTracker } = require('./tracker');
 
 const ALL_STOPS = STEPS.flatMap((s) => ['my_' + s, 'opp_' + s]);
 
@@ -31,11 +32,16 @@ class Session {
     this.roomCode = null;
     this.opponentName = null;
     this.remoteDeck = null;
+    this.tracker = null;
+    this.deckId = null;
+    this.deckName = '';
+    this.oppColors = null;
+    this.lastEnd = null;
     this.store.setMatchCards({}, {});
   }
 
   status() {
-    return { mode: this.mode, kind: this.kind, role: this.role, text: this.statusText, code: this.roomCode, opponent: this.opponentName };
+    return { mode: this.mode, kind: this.kind, role: this.role, text: this.statusText, code: this.roomCode, opponent: this.opponentName, ended: !!this.lastEnd };
   }
   pushStatus() { this.broadcast({ t: 'status', status: this.status() }); }
   error(msg) { this.broadcast({ t: 'error', msg }); }
@@ -43,6 +49,8 @@ class Session {
   onUiConnect(send) {
     send({ t: 'status', status: this.status() });
     if (this.lastView) send({ t: 'view', view: this.lastView });
+    // 再読み込みしても終了した試合の結果画面に戻れるようにする
+    if (this.lastEnd) send(this.lastEnd);
   }
 
   handle(m) {
@@ -75,7 +83,12 @@ class Session {
     this.kind = 'ai';
     this.mode = 'match';
     this.opponentName = 'AI';
+    this.deckId = deckId;
+    this.deckName = d.deck.name;
+    this.oppColors = deckColors(aiDeck, defs);
     this.game = new Game({ defs, players: [{ name: this.profile.data.name, deck: d.list, stops: this.stopsSetting() }, { name: 'AI', deck: aiDeck }], seed: Date.now() });
+    this.tracker = new MatchTracker(0);
+    this.tracker.attach(this.game);
     this.pushStatus();
     this.afterChange();
   }
@@ -89,6 +102,9 @@ class Session {
     this.kind = 'online';
     this.mode = 'searching';
     this.myList = d.list;
+    this.deckId = deckId;
+    this.deckName = d.deck.name;
+    this.tracker = new MatchTracker(0);
     this.statusText = `サーバーに接続中… (${url})`;
     this.pushStatus();
     let ws;
@@ -184,6 +200,9 @@ class Session {
     this.mode = 'match';
     this.statusText = '';
     this.game = new Game({ defs, players: [{ name: this.profile.data.name, deck: this.myList, stops: this.stopsSetting() }, { name: d.name || this.opponentName, deck: list, stops: d.stops }], seed: Math.floor(Math.random() * 2 ** 31) });
+    this.oppColors = deckColors(list, defs);
+    this.tracker = new MatchTracker(0);
+    this.tracker.attach(this.game);
     this.pushStatus();
     this.afterChange();
   }
@@ -225,20 +244,41 @@ class Session {
 
   onView(view) {
     this.lastView = view;
+    if (this.tracker) this.tracker.observe(view);
     this.broadcast({ t: 'view', view });
     if (view.winner !== null && !this.rewarded) {
-      this.rewarded = true;
-      const won = view.winner === view.you;
-      const reward = this.profile.reward(this.kind, won);
-      this.broadcast({ t: 'matchEnd', won, draw: view.winner === 'draw', reward, gold: this.profile.data.gold });
+      const result = view.winner === 'draw' ? 'draw' : view.winner === view.you ? 'win' : 'loss';
+      const tail = view.log.slice(-6);
+      const conceded = tail.some((l) => l.includes('が投了しました'));
+      this.finishMatch(result, endReason(tail, result, view.players[view.you].name), conceded, view);
     }
   }
 
+  /** 試合終了: 戦績・報酬・クエストを記録し、結果を画面へ送る */
+  finishMatch(result, reason, conceded, view = this.lastView) {
+    this.rewarded = true;
+    clearTimeout(this.aiTimer);
+    const tr = this.tracker || new MatchTracker(0);
+    const counters = tr.counters();
+    const oppColors = this.oppColors || [...tr.oppColors];
+    const r = this.profile.recordMatch({
+      kind: this.kind, result, conceded, opponent: this.opponentName, oppColors, deckName: this.deckName,
+      turns: view ? view.turn : 0, counters,
+    });
+    this.lastEnd = {
+      t: 'matchEnd', won: result === 'win', draw: result === 'draw', result, reason, kind: this.kind, opponent: this.opponentName, oppColors,
+      turns: view ? view.turn : 0, myTurns: counters.myTurns, counters, ...r,
+      again: this.kind === 'ai' && this.deckId ? { t: 'startAI', deckId: this.deckId } : null,
+    };
+    this.broadcast(this.lastEnd);
+    this.pushStatus();
+  }
+
   opponentGone(msg) {
+    // 決着後に相手が退出しただけなら、結果画面をそのまま残す
+    if (this.rewarded && this.lastEnd) return;
     if (this.mode === 'match' && !this.rewarded) {
-      this.rewarded = true;
-      const reward = this.profile.reward(this.kind, true);
-      this.broadcast({ t: 'matchEnd', won: true, reason: msg, reward, gold: this.profile.data.gold });
+      this.finishMatch('win', msg, true);
     } else this.error(msg);
     this.reset();
     this.lastView = null;
@@ -255,4 +295,19 @@ class Session {
   }
 }
 
-module.exports = { Session, ALL_STOPS };
+/** デッキ（カードIDの配列）の色。土地以外のカードの色を多い順に */
+function deckColors(list, defs) {
+  const n = {};
+  for (const id of list) { const d = defs[id]; if (d && !d.isLand) for (const c of d.colors || []) n[c] = (n[c] || 0) + 1; }
+  return Object.keys(n).sort((a, b) => n[b] - n[a]);
+}
+
+/** ログの末尾から決着の理由を作る */
+function endReason(tail, result, myName) {
+  const line = tail.slice().reverse().find((l) => /投了|ライフが0以下|空のライブラリー|敗北|引き分け/.test(l) && !/の勝利！$/.test(l));
+  if (!line) return result === 'draw' ? '引き分け' : '';
+  // 自分の名前は「あなた」に置き換える（例: あなたはライフが0以下になった）
+  return myName && line.startsWith(myName + ' ') ? 'あなた' + line.slice(myName.length + 1) : line;
+}
+
+module.exports = { Session, ALL_STOPS, deckColors, endReason };

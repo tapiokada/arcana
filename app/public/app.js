@@ -107,7 +107,9 @@ function renderSfxToggle() {
 }
 function renderWho() {
   const p = S.profile;
-  $('#who').innerHTML = p ? `${esc(p.name)}　<b>${p.gold.toLocaleString()} G</b>　<span class="muted">戦績 ${p.stats.wins}勝${p.stats.losses}敗</span>` : '';
+  if (!p) { $('#who').innerHTML = ''; return; }
+  const t = metaTotals(p);
+  $('#who').innerHTML = `<span class="who-name">${esc(p.name)}</span><b class="who-gold">${p.gold.toLocaleString()} G</b><span class="muted who-rec"><span class="who-name">戦績 </span>${t.w}勝${t.l}敗${t.d ? t.d + '分' : ''}</span>${t.streak >= 2 ? `<span class="who-streak">🔥${t.streak}連勝</span>` : ''}`;
 }
 
 // ---------- 画面遷移 ----------
@@ -307,8 +309,12 @@ function renderTop() {
   ];
   el.append(
     h('div', { class: 'hero' }, h('h1', { html: 'ARCANA <span>DUEL</span>' }), h('p', {}, 'オリジナルカードで遊ぶ、MTG風トレーディングカードゲーム')),
+    metaGuide(S.profile),
     h('div', { class: 'menu-grid' }, items.map(([n, t, d, g]) => h('div', { class: 'menu-item', 'data-go': g }, h('div', { class: 'num' }, n), h('div', { class: 't' }, t), h('div', { class: 'd' }, d)))),
+    metaTopPanels(S.profile),
   );
+  // 日付が変わっていればデイリーを更新して描き直す
+  if (S.profile.daily && S.profile.daily.date !== metaToday() && S.dailyChecked !== metaToday() && (S.dailyChecked = metaToday())) loadProfile().then(() => { renderWho(); if (S.screen === 'top') renderTop(); });
 }
 
 // ---------- 対戦メニュー ----------
@@ -510,33 +516,39 @@ function renderShop() {
     for (const s of S.sets.filter((x) => x.packable !== false)) {
       el.append(h('div', { class: 'panel pack', style: 'margin-bottom:12px' },
         h('div', { class: 'pack-art' }, s.code),
-        h('div', { style: 'flex:1' }, h('b', {}, s.name), h('div', { class: 'muted' }, `${s.cardCount}種類 / 1パック8枚（コモン5・アンコモン2・レア以上1）`), s.description ? h('div', { class: 'muted', style: 'font-size:12px' }, s.description) : null),
-        h('button', { class: 'primary', onclick: async () => {
+        h('div', { style: 'flex:1;min-width:0' }, h('b', {}, s.name), h('div', { class: 'muted' }, `${s.cardCount}種類 / 1パック8枚（コモン5・アンコモン2・レア以上1）`), s.description ? h('div', { class: 'muted', style: 'font-size:12px' }, s.description) : null, metaSetProgress(s.code)),
+        h('button', { class: 'primary', disabled: S.profile.gold < S.packPrice, onclick: async () => {
           const r = await api('/api/shop/pack', 'POST', { set: s.code });
           if (!r.ok) { SFX.play('error'); return toast(r.error); }
           SFX.play('coin');
-          S.lastPack = r.cards;
+          S.lastPack = r;
+          metaToastAchievements(r.achievements);
           await refresh();
         } }, `購入（${S.packPrice} G）`)));
     }
-    if (S.lastPack) {
-      el.append(h('h3', {}, '開封結果'), h('div', { class: 'grid reveal' }, S.lastPack.map((id, i) => {
-        const c = cardEl(S.cardMap[id], { w: 160 });
-        c.style.animationDelay = `${i * 0.12}s`;
-        return c;
-      })));
+    if (S.lastPack && S.lastPack.cards) {
+      const fresh = S.lastPack.cards.filter((id, i) => !S.lastPack.before[id] && S.lastPack.cards.indexOf(id) === i).length;
+      el.append(h('h3', {}, '開封結果', fresh ? h('span', { class: 'm-sub' }, `新しいカード ${fresh}種類`) : null),
+        h('div', { class: 'grid reveal' }, S.lastPack.cards.map((id, i) => metaPackCard(id, i, S.lastPack))));
     }
   } else {
     const buy = S.shopTab === 'buy';
     const list = S.cards.filter((c) => !c.basic && (buy || c.owned > 0)).sort((a, b) => b.price - a.price || a.name.localeCompare(b.name));
+    if (!buy) {
+      el.append(metaSellNote());
+      // 余り（5枚目以降）が多いカードを先に
+      const keep = S.profile.shopRules.sellKeep;
+      list.sort((a, b) => (b.owned > keep) - (a.owned > keep) || b.sellPrice - a.sellPrice || a.name.localeCompare(b.name));
+    }
     if (!list.length) el.append(h('p', { class: 'muted' }, '売却できるカードがありません'));
     el.append(h('div', { class: 'grid' }, list.map((c) => h('div', { class: 'cell' }, cardEl(c, { w: 150 }),
-      h('div', { class: 'under' }, `所持 ${c.owned}`),
+      h('div', { class: 'under' }, `所持 ${c.owned}`, !buy && c.owned > S.profile.shopRules.sellKeep ? h('span', { class: 'm-extra' }, ` 余り${c.owned - S.profile.shopRules.sellKeep}`) : null),
       h('div', { class: 'row', style: 'justify-content:center;margin-top:4px' },
         h('button', { onclick: async () => {
           const r = await api(buy ? '/api/shop/buy' : '/api/shop/sell', 'POST', { id: c.id });
           if (!r.ok) return toast(r.error);
           if (r.warning) toast(r.warning);
+          if (buy) metaToastAchievements(r.achievements); else SFX.play('coin');
           await refresh();
         } }, buy ? `購入 ${c.price} G` : `売却 +${c.sellPrice} G`))))));
   }
@@ -1004,16 +1016,7 @@ function renderGame() {
     modal.classList.remove('hidden');
     modal.onclick = null;
   } else if (S.matchEnd) {
-    const m = S.matchEnd;
-    modal.innerHTML = '';
-    modal.append(h('div', { class: 'box', style: 'text-align:center;min-width:360px' },
-      h('div', { class: `result ${m.won ? 'win' : 'lose'}` }, m.draw ? 'DRAW' : m.won ? 'VICTORY' : 'DEFEAT'),
-      m.reason ? h('p', { class: 'muted' }, m.reason) : null,
-      h('p', {}, `報酬: +${m.reward} G（所持 ${m.gold} G）`),
-      h('button', { class: 'primary', onclick: () => { modal.classList.add('hidden'); S.matchEnd = null; S.view = null; send({ t: 'leaveMatch' }); go('top'); } }, 'トップへ戻る'),
-      h('button', { style: 'margin-left:8px', onclick: () => modal.classList.add('hidden') }, '盤面を見る')));
-    modal.classList.remove('hidden');
-    modal.onclick = null;
+    renderResultModal(modal);
   } else if (!modal.classList.contains('hidden') && !modal.querySelector('.grid .targetable') && modal.dataset.keep !== '1') {
     // 墓地表示などはそのまま、マリガン後は閉じる
     if (modal.querySelector('.result') || modal.textContent.includes('初期手札') || modal.textContent.includes('マリガン') || modal.textContent.includes('占術') || modal.textContent.includes('ライブラリーを探す')) modal.classList.add('hidden');
