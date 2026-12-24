@@ -1053,7 +1053,8 @@ function fitCardText(root = document) {
     box.style.fontSize = `${TEXT_EM * lo}em`;
     // いちばん小さくしても入らないときは、実物のカードと同じくフレーバーテキストを省く
     if (!fits() && flavor) { flavor.style.display = 'none'; box.style.fontSize = ''; if (fits()) continue; box.style.fontSize = `${TEXT_EM * lo}em`; }
-    if (!fits()) continue;
+    // それでも入らない長文（枠つき画像の小さな文章欄など）は、さらに小さく（0.42倍まで）する
+    if (!fits()) { hi = lo; lo = 0.42; box.style.fontSize = `${TEXT_EM * lo}em`; if (!fits()) continue; }
     for (let i = 0; i < 6; i++) {
       const mid = (lo + hi) / 2;
       box.style.fontSize = `${TEXT_EM * mid}em`;
