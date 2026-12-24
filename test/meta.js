@@ -368,6 +368,143 @@ test('セッション: キャンペーンの対戦記録に相手名とステー
   s.leave();
 });
 
+
+test('売却: デッキで使用中の枚数を下回る売却は force なしでは拒否し、デッキ名を返す', () => {
+  const p = fresh();
+  const deck = p.data.decks[0];
+  const id = Object.keys(deck.cards).find((k) => !store.defs[k].isLand && deck.cards[k] >= 2);
+  const used = deck.cards[id];
+  p.data.collection[id] = used + 1;
+  const g0 = p.data.gold;
+  // 余りの1枚は確認なしで売れる
+  const r1 = p.sell(id, 1);
+  assert(r1.ok && !r1.warning);
+  // 使用中の枚数を下回る売却は拒否（所持数・ゴールドは変わらない）
+  const r2 = p.sell(id, 1);
+  assert.strictEqual(r2.ok, false);
+  assert.strictEqual(r2.needConfirm, true);
+  assert(r2.error.includes(deck.name), r2.error);
+  assert.deepStrictEqual(r2.decks.map((d) => d.name), [deck.name]);
+  assert.strictEqual(p.data.collection[id], used);
+  // force なら売れて、デッキが不正になったことを知らせる
+  const r3 = p.sell(id, 1, { force: true });
+  assert(r3.ok && r3.warning && r3.warning.includes(deck.name));
+  assert.strictEqual(p.data.collection[id], used - 1);
+  assert(p.data.gold > g0);
+  assert(p.deckErrors(deck).length > 0);
+  assert.deepStrictEqual(p.deckUsage(id).map((d) => d.n), [used]);
+});
+
+test('キャンペーン: 報酬カードに開封前の所持数と次のステージを返し、結果に「次のステージへ」', () => {
+  const p = fresh();
+  p.data.campaign.cleared = ['c1', 'c2', 'c3', 'c4'];
+  const card = campaign.getStage('c5').reward.card;
+  p.data.collection[card] = 0;
+  const msgs = [];
+  const s = new Session({ store, profile: p, broadcast: (m) => msgs.push(m) });
+  s.handle({ t: 'startAI', deckId: p.data.decks[0].id, stage: 'c5' });
+  s.finishMatch('win', 'テスト', false);
+  const end = msgs.find((m) => m.t === 'matchEnd');
+  assert.deepStrictEqual(end.campaign.cards, [card]);
+  assert.strictEqual(end.campaign.before[card], 0);
+  assert.strictEqual(end.campaign.nextId, 'c6');
+  assert.deepStrictEqual(end.next, { t: 'startAI', deckId: p.data.decks[0].id, stage: 'c6' });
+  s.handle(end.next);
+  assert.strictEqual(s.campaignStage, 'c6');
+  s.leave();
+  // パック報酬も開封前の所持数つき
+  const p2 = fresh();
+  p2.data.campaign.cleared = ['c1'];
+  const r = campaign.grantClear(p2, store, 'c2');
+  assert.strictEqual(r.cards.length, 8);
+  for (const id of r.cards) assert(typeof r.before[id] === 'number');
+  // 再クリア（報酬なし）でも次のステージは返す／最終ステージは次なし
+  assert.strictEqual(campaign.grantClear(p2, store, 'c2').nextId, 'c3');
+  p2.data.campaign.cleared = campaign.STAGES.map((x) => x.id);
+  assert.strictEqual(campaign.grantClear(p2, store, 'c8').nextId, null);
+});
+
+test('セッション: 対戦中の不正な startAI / online は拒否し、今の試合は続く', () => {
+  const p = fresh();
+  const msgs = [];
+  const s = new Session({ store, profile: p, broadcast: (m) => msgs.push(m) });
+  s.handle({ t: 'startAI', deckId: p.data.decks[0].id, level: 'easy' });
+  const g = s.game;
+  const bad = [
+    { t: 'startAI', deckId: 'nope' }, { t: 'startAI' }, { t: 'startAI', deckId: p.data.decks[0].id, stage: 'zzz' },
+    { t: 'startAI', deckId: p.data.decks[0].id, stage: 'c8' }, { t: 'startAI', deckId: p.data.decks[0].id, level: 'god' },
+    { t: 'startAI', deckId: p.data.decks[0].id, stage: { x: 1 } }, { t: 'startAI', deckId: p.data.decks[0].id },
+    { t: 'online', mode: 'queue', deckId: p.data.decks[0].id }, { t: 'online', mode: 'zzz', deckId: 5 },
+  ];
+  for (const m of bad) {
+    msgs.length = 0;
+    s.handle(m);
+    assert.strictEqual(s.game, g, JSON.stringify(m));
+    assert.strictEqual(g.winner, null, JSON.stringify(m));
+    const err = msgs.find((x) => x.t === 'error');
+    assert(err && /[ぁ-んァ-ン一-龥]/.test(err.msg), JSON.stringify(m));
+  }
+  assert(!msgs.some((x) => x.t === 'matchEnd'));
+  assert.strictEqual(p.data.history.length, 0);
+  // 決着後は同じ設定で始められる
+  s.handle({ t: 'action', action: { type: 'concede' } });
+  s.handle({ t: 'startAI', deckId: p.data.decks[0].id, level: 'easy' });
+  assert.notStrictEqual(s.game, g);
+  s.leave();
+  // 待機中に不正なステージを指定しても状態は変わらない
+  s.handle({ t: 'startAI', deckId: p.data.decks[0].id, stage: 'c8' });
+  assert.strictEqual(s.mode, 'idle');
+});
+
+test('セッション: 不正なメッセージ・操作は日本語のエラーで、例外を出さない', () => {
+  const p = fresh();
+  const msgs = [];
+  const s = new Session({ store, profile: p, broadcast: (m) => msgs.push(m) });
+  s.handle({ t: 'startAI', deckId: p.data.decks[0].id });
+  const g = s.game;
+  const before = [...g.players[0].stops];
+  const jp = /[ぁ-んァ-ン一-龥]/;
+  for (const m of [null, 5, [], 'x', {}, { t: 5 }, { t: 'action' }, { t: 'action', action: 5 }, { t: 'action', action: { type: 'setStops', stops: 5 } },
+    { t: 'action', action: { type: 'setStops', stops: ['zzz'] } }, { t: 'action', action: { type: 'setStops', stops: [1] } }, { t: 'action', action: { type: 'setStops' } },
+    { t: 'action', action: { type: 'cast', card: { a: 1 } } }]) {
+    msgs.length = 0;
+    s.handle(m);
+    const err = msgs.find((x) => x.t === 'error');
+    assert(err && jp.test(err.msg) && !/is not|undefined|Cannot/.test(err.msg), `${JSON.stringify(m)} → ${err && err.msg}`);
+  }
+  assert.deepStrictEqual([...g.players[0].stops], before);
+  assert.strictEqual(g.winner, null);
+  s.handle({ t: 'action', action: { type: 'setStops', stops: ['my_main1', 'opp_end'] } });
+  assert.deepStrictEqual([...g.players[0].stops].sort(), ['my_main1', 'opp_end']);
+  s.leave();
+});
+
+test('ホスト確認: LAN モードでも自分のIPアドレスと localhost 以外の Host は拒否（DNSリバインディング対策）', () => {
+  const hc = require('../app/lib/hostcheck');
+  const addrs = new Set(['192.168.1.20', 'fe80::1', '127.0.0.1', '::1']);
+  const req = (host, origin) => ({ headers: { host, ...(origin !== undefined ? { origin } : {}) } });
+  const lan = { lan: true, addrs };
+  for (const h of ['localhost:3000', '127.0.0.1:3000', '[::1]:3000', '192.168.1.20:3000', '192.168.1.20', '[fe80::1]:3000', undefined]) assert(hc.hostOk(req(h), lan), h);
+  for (const h of ['evil.example:3000', 'evil.example', '192.168.1.21:3000', '192.168.1.20.nip.io:3000', 'a@192.168.1.20', '192.168.1.20:3000/x', '[fe80::2]:3000', '']) {
+    if (h === '') continue;
+    assert(!hc.hostOk(req(h), lan), h);
+  }
+  // 通常モードではLANのIPも拒否
+  assert(!hc.hostOk(req('192.168.1.20:3000'), { lan: false, addrs }));
+  assert(hc.hostOk(req('localhost:3000'), { lan: false, addrs }));
+  // Origin は Host と同じでなければならない
+  assert(hc.originOk(req('192.168.1.20:3000', 'http://192.168.1.20:3000'), lan));
+  assert(!hc.originOk(req('192.168.1.20:3000', 'http://evil.example:3000'), lan));
+  assert(!hc.originOk(req('192.168.1.20:3000', 'http://192.168.1.20:3001'), lan));
+  assert(!hc.originOk(req('192.168.1.20:3000', 'https://192.168.1.20:3000'), lan));
+  assert(!hc.originOk(req('192.168.1.20:3000', 'null'), lan));
+  assert(!hc.originOk(req('192.168.1.20:3000', 'http://192.168.1.20:3000'), { lan: false }));
+  assert(hc.originOk(req('localhost:3000', 'http://127.0.0.1:3000'), lan));
+  assert(hc.originOk(req('localhost:3000'), lan));
+  // 実際のインターフェースのアドレスは呼び出し時に取得
+  assert(hc.ownAddresses().has('127.0.0.1'));
+});
+
 console.log(results.join('\n'));
 
 // ---- HTTP API: 入力検証と同一オリジン確認 ----
@@ -435,6 +572,42 @@ console.log(results.join('\n'));
       assert.notStrictEqual(await tryWs('http://evil.example'), 'open');
       assert.strictEqual(await tryWs(`http://localhost:${port}`), 'open');
       assert.strictEqual(await tryWs(null), 'open');
+    });
+    await t('API: デッキで使用中のカードの売却は確認（force）が必要', async () => {
+      const p = await prof();
+      const deck = p.decks[0];
+      const id = Object.keys(deck.cards).find((k) => cards.find((c) => c.id === k && !c.basic) && p.collection[k] === deck.cards[k]);
+      assert(id, '使用中のカード');
+      const r = await (await post('/api/shop/sell', { id })).json();
+      assert.strictEqual(r.ok, false);
+      assert(r.needConfirm && r.error.includes(deck.name));
+      assert.strictEqual((await prof()).collection[id], p.collection[id]);
+      assert.strictEqual((await post('/api/shop/sell', { id, force: 'yes' })).status, 400);
+      const r2 = await (await post('/api/shop/sell', { id, force: true })).json();
+      assert(r2.ok && r2.warning);
+      assert.strictEqual((await prof()).collection[id], p.collection[id] - 1);
+    });
+    await t('API: --lan でも他の Host（DNSリバインディング）は 403、自分のIPアドレスは許可', async () => {
+      const os = require('os');
+      const http = require('http');
+      const lport = port + 100;
+      const lan = spawn('node', [path.join(ROOT, 'app/main.js'), '--port', String(lport), '--no-open', '--lan', '--data', path.join(tmp, 'srv-lan')]);
+      const req = (host, method = 'GET', origin) => new Promise((resolve) => {
+        const r = http.request({ host: '127.0.0.1', port: lport, path: '/api/profile', method, headers: { host, 'content-type': 'application/json', ...(origin ? { origin } : {}) } }, (res) => { res.resume(); resolve(res.statusCode); });
+        r.on('error', () => resolve(0));
+        r.end(method === 'POST' ? '{}' : undefined);
+      });
+      try {
+        for (let i = 0; i < 50; i++) { if (await req(`127.0.0.1:${lport}`) === 200) break; await new Promise((r) => setTimeout(r, 100)); }
+        const ip = (Object.values(os.networkInterfaces()).flat().find((x) => x && x.family === 'IPv4' && !x.internal) || { address: '127.0.0.1' }).address;
+        assert.strictEqual(await req(`evil.example:${lport}`), 403);
+        assert.strictEqual(await req(`evil.example:${lport}`, 'POST', `http://evil.example:${lport}`), 403);
+        assert.strictEqual(await req(`10.255.255.254:${lport}`), 403);
+        assert.strictEqual(await req(`${ip}:${lport}`), 200);
+        assert.strictEqual(await req(`${ip}:${lport}`, 'POST', `http://${ip}:${lport}`), 200);
+        assert.strictEqual(await req(`${ip}:${lport}`, 'POST', `http://evil.example:${lport}`), 403);
+        assert.strictEqual(await req(`localhost:${lport}`, 'POST', `http://localhost:${lport}`), 200);
+      } finally { lan.kill(); }
     });
     await t('API: インポートの形式不正は 400', async () => {
       assert.strictEqual((await post('/api/import', { setJson: 5 })).status, 400);

@@ -98,8 +98,14 @@ function grantClear(profile, store, id) {
   if (!stage) return null;
   const st = profile.campaignState();
   const first = !st.cleared.includes(id);
-  const res = { stage: id, name: stage.name, no: STAGES.indexOf(stage) + 1, firstClear: first, gold: 0, cards: [], achievements: [], text: '' };
+  const i = STAGES.indexOf(stage);
+  const next = STAGES[i + 1] || null;
+  // 次のステージ（このステージをクリアしたので必ず挑戦できる）
+  const res = { stage: id, name: stage.name, no: i + 1, firstClear: first, gold: 0, cards: [], before: {}, achievements: [], text: '',
+    next: next ? next.name : null, nextId: next ? next.id : null, nextNo: next ? i + 2 : null, nextCleared: next ? st.cleared.includes(next.id) : false };
   if (!first) { profile.save(); return res; }
+  // 開封結果の表示用（NEW・所持数の変化）に、報酬を渡す前の所持数を控える
+  const col0 = { ...profile.data.collection };
   const r = effectiveReward(stage, profile);
   st.cleared.push(id);
   if (r.gold) { profile.data.gold += r.gold; res.gold = r.gold; }
@@ -114,7 +120,7 @@ function grantClear(profile, store, id) {
   res.achievements.push(...profile.checkAchievements());
   res.achievementGold = res.achievements.reduce((a, b) => a + b.reward, 0);
   res.text = rewardText(r, store);
-  res.next = (STAGES[STAGES.findIndex((s) => s.id === id) + 1] || {}).name || null;
+  for (const c of res.cards) res.before[c] = col0[c] || 0;
   profile.save();
   return res;
 }

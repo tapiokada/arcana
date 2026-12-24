@@ -58,27 +58,11 @@ async function readObj(req, limit) {
 }
 
 // ---- 同一オリジン確認（他のWebサイトからの書き換え・DNSリバインディング対策） ----
-const LOCAL_HOST_RE = /^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i;
-/** Host ヘッダーがこのアプリ（ローカル）を指しているか */
-// --lan 指定時は同じネットワークのスマホ・タブレットから接続できる（その場合も書き込みは同一オリジンのみ）
+// --lan 指定時は同じネットワークのスマホ・タブレットから接続できる（このマシンのIPアドレス宛てのみ。書き込みは同一オリジンのみ）
 const LAN = !!arg('--lan', false);
-function hostOk(req) {
-  const host = req.headers.host;
-  return LAN || !host || LOCAL_HOST_RE.test(host);
-}
-/** Origin ヘッダーが無い（ブラウザ以外のツール）か、自分自身と同じオリジンなら許可 */
-function originOk(req) {
-  const origin = req.headers.origin;
-  if (origin === undefined) return true;
-  let u;
-  try { u = new URL(origin); } catch { return false; }
-  const host = req.headers.host || '';
-  if (LAN && u.protocol === 'http:' && u.host.toLowerCase() === host.toLowerCase()) return true;
-  if (u.protocol !== 'http:' || !LOCAL_HOST_RE.test(u.host)) return false;
-  const port = (h) => (h.match(/:(\d+)$/) || [])[1] || '80';
-  // ホスト名（localhost / 127.0.0.1）とポートが一致するもののみ
-  return u.host.toLowerCase() === host.toLowerCase() || (port(u.host) === port(host) && LOCAL_HOST_RE.test(host));
-}
+const hostcheck = require('./lib/hostcheck');
+const hostOk = (req) => hostcheck.hostOk(req, { lan: LAN });
+const originOk = (req) => hostcheck.originOk(req, { lan: LAN });
 const isStr = (v, max = 200) => typeof v === 'string' && v.length > 0 && v.length <= max;
 
 const STATIC = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.md': 'text/markdown; charset=utf-8', '.json': 'application/json' };
@@ -127,7 +111,8 @@ async function api(req, res, url) {
   if (p === '/api/shop/sell' && M === 'POST') {
     const b = await readObj(req, 4096);
     if (!isStr(b.id) || (b.count !== undefined && !intIn(b.count, 1, 9999))) return sendJson(res, 400, { ok: false, error: 'カードIDと枚数（1以上の整数）を正しく指定してください' });
-    return sendJson(res, 200, profile.sell(b.id, b.count === undefined ? 1 : b.count));
+    if (b.force !== undefined && typeof b.force !== 'boolean') return sendJson(res, 400, { ok: false, error: 'force は true / false で指定してください' });
+    return sendJson(res, 200, profile.sell(b.id, b.count === undefined ? 1 : b.count, { force: b.force === true }));
   }
   return sendJson(res, 404, { error: 'not found' });
 }
@@ -161,7 +146,14 @@ const wss = new WebSocketServer({ server, path: '/ui', verifyClient: ({ req }) =
 wss.on('connection', (ws) => {
   uiSockets.add(ws);
   session.onUiConnect((m) => ws.send(JSON.stringify(m)));
-  ws.on('message', (buf) => { try { session.handle(JSON.parse(buf)); } catch (e) { ws.send(JSON.stringify({ t: 'error', msg: e.message })); } });
+  ws.on('message', (buf) => {
+    let m;
+    try { m = JSON.parse(buf); } catch { return ws.send(JSON.stringify({ t: 'error', msg: 'メッセージの形式が不正です' })); }
+    try { session.handle(m); } catch (e) {
+      console.error('[ui] メッセージの処理に失敗:', e);
+      ws.send(JSON.stringify({ t: 'error', msg: '操作を処理できませんでした' }));
+    }
+  });
   ws.on('close', () => uiSockets.delete(ws));
 });
 

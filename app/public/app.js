@@ -348,6 +348,7 @@ function renderTop() {
     h('div', { class: 'menu-grid' }, items.map(([n, t, d, g]) => h('div', { class: 'menu-item', 'data-go': g }, h('div', { class: 'num' }, n), h('div', { class: 't' }, t), h('div', { class: 'd' }, d)))),
     metaTopPanels(S.profile),
   );
+  metaRefreshCampaign();
   // 日付が変わっていればデイリーを更新して描き直す
   if (S.profile.daily && S.profile.daily.date !== metaToday() && S.dailyChecked !== metaToday() && (S.dailyChecked = metaToday())) loadProfile().then(() => { renderWho(); if (S.screen === 'top') renderTop(); });
 }
@@ -584,6 +585,7 @@ function renderShop() {
         h('div', { class: 'pack-art' }, s.code),
         h('div', { style: 'flex:1;min-width:0' }, h('b', {}, s.name), h('div', { class: 'muted' }, `${s.cardCount}種類 / 1パック8枚（コモン5・アンコモン2・レア以上1）`), s.description ? h('div', { class: 'muted', style: 'font-size:12px' }, s.description) : null, metaSetProgress(s.code)),
         h('button', { class: 'primary', disabled: S.profile.gold < S.packPrice, onclick: async () => {
+          if (!metaConfirmPack(s.code)) return;
           const r = await api('/api/shop/pack', 'POST', { set: s.code });
           if (!r.ok) { SFX.play('error'); return toast(r.error); }
           SFX.play('coin');
@@ -607,16 +609,21 @@ function renderShop() {
       list.sort((a, b) => (b.owned > keep) - (a.owned > keep) || b.sellPrice - a.sellPrice || a.name.localeCompare(b.name));
     }
     if (!list.length) el.append(h('p', { class: 'muted' }, '売却できるカードがありません'));
-    el.append(h('div', { class: 'grid' }, list.map((c) => h('div', { class: 'cell' }, cardEl(c, { w: 150 }),
+    el.append(h('div', { class: 'grid' }, list.map((c) => {
+      const used = buy ? 0 : Math.max(0, ...metaDeckUsage(c.id).map((d) => d.n));
+      return h('div', { class: 'cell' }, cardEl(c, { w: 150 }),
       h('div', { class: 'under' }, `所持 ${c.owned}`, !buy && c.owned > S.profile.shopRules.sellKeep ? h('span', { class: 'm-extra' }, ` 余り${c.owned - S.profile.shopRules.sellKeep}`) : null),
+      used ? h('div', { class: 'under m-inuse' + (c.owned <= used ? ' warn' : ''), title: metaDeckUsage(c.id).map((d) => `${d.name}: ${d.n}枚`).join('\n') }, `デッキで使用中 ${used}枚`) : null,
       h('div', { class: 'row', style: 'justify-content:center;margin-top:4px' },
         h('button', { onclick: async () => {
-          const r = await api(buy ? '/api/shop/buy' : '/api/shop/sell', 'POST', { id: c.id });
+          const r = buy ? await api('/api/shop/buy', 'POST', { id: c.id }) : await metaSell(c);
+          if (!r) return;
           if (!r.ok) return toast(r.error);
           if (r.warning) toast(r.warning);
           if (buy) metaToastAchievements(r.achievements); else SFX.play('coin');
           await refresh();
-        } }, buy ? `購入 ${c.price} G` : `売却 +${c.sellPrice} G`))))));
+        } }, buy ? `購入 ${c.price} G` : `売却 +${c.sellPrice} G`)));
+    })));
   }
 }
 
