@@ -60,9 +60,11 @@ async function readObj(req, limit) {
 // ---- 同一オリジン確認（他のWebサイトからの書き換え・DNSリバインディング対策） ----
 const LOCAL_HOST_RE = /^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i;
 /** Host ヘッダーがこのアプリ（ローカル）を指しているか */
+// --lan 指定時は同じネットワークのスマホ・タブレットから接続できる（その場合も書き込みは同一オリジンのみ）
+const LAN = !!arg('--lan', false);
 function hostOk(req) {
   const host = req.headers.host;
-  return !host || LOCAL_HOST_RE.test(host);
+  return LAN || !host || LOCAL_HOST_RE.test(host);
 }
 /** Origin ヘッダーが無い（ブラウザ以外のツール）か、自分自身と同じオリジンなら許可 */
 function originOk(req) {
@@ -70,8 +72,9 @@ function originOk(req) {
   if (origin === undefined) return true;
   let u;
   try { u = new URL(origin); } catch { return false; }
-  if (u.protocol !== 'http:' || !LOCAL_HOST_RE.test(u.host)) return false;
   const host = req.headers.host || '';
+  if (LAN && u.protocol === 'http:' && u.host.toLowerCase() === host.toLowerCase()) return true;
+  if (u.protocol !== 'http:' || !LOCAL_HOST_RE.test(u.host)) return false;
   const port = (h) => (h.match(/:(\d+)$/) || [])[1] || '80';
   // ホスト名（localhost / 127.0.0.1）とポートが一致するもののみ
   return u.host.toLowerCase() === host.toLowerCase() || (port(u.host) === port(host) && LOCAL_HOST_RE.test(host));
@@ -213,11 +216,15 @@ function listenOn(port, attempt) {
     console.log(`Arcana Duel を起動しました: ${u}`);
     console.log(`データ保存先: ${DATA}`);
     if (store.loadErrors.length) console.warn('読み込めなかったセット:', JSON.stringify(store.loadErrors, null, 1));
+    if (LAN) {
+      const ips = Object.values(require('os').networkInterfaces()).flat().filter((x) => x && x.family === 'IPv4' && !x.internal).map((x) => x.address);
+      for (const ip of ips) console.log(`スマホ・タブレットからは（同じWi-Fiで）: http://${ip}:${port}/`);
+    }
     openBrowser(u);
   };
   server.once('error', onError);
   server.once('listening', onListening);
-  server.listen(port, '127.0.0.1');
+  server.listen(port, LAN ? '0.0.0.0' : '127.0.0.1');
 }
 wss.on('error', () => {}); // ポート使用中エラーは server 側で処理する
 main();
