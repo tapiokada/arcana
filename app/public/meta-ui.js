@@ -42,14 +42,33 @@ function metaGuide(p) {
   const daily = p.daily || { quests: [] };
   const tips = [];
   const claimable = daily.quests.filter((q) => q.progress >= q.goal && !q.claimed);
-  if (t.n === 0) tips.push(['まずはAI対戦で1勝してみよう', '対戦へ', 'battle']);
+  const nextStage = metaNextStage();
+  if (t.n === 0) tips.push(nextStage ? [`まずはキャンペーン${nextStage.no}「${nextStage.name}」に挑戦しよう（かんたんなAI対戦）`, '対戦へ', 'battle'] : ['まずはAI対戦で1勝してみよう', '対戦へ', 'battle']);
   if (claimable.length) tips.push([`達成したクエストが${claimable.length}つあります。下の「デイリー」で報酬を受け取ろう`, null, null]);
+  if (t.n > 0 && nextStage) tips.push([`キャンペーン${nextStage.no}「${nextStage.name}」に挑戦しよう（初回クリア報酬: ${nextStage.reward}）`, '対戦へ', 'battle']);
   if (t.n > 0 && !daily.firstWinDone) tips.push([`今日の初勝利で +100 G のボーナス`, '対戦へ', 'battle']);
   if (p.gold >= (S.packPrice || 150)) tips.push(['ゴールドがたまりました。パックを買ってデッキを強化しよう', 'ショップへ', 'shop']);
   if (t.n > 0 && t.n < 5 && p.decks.length <= 3) tips.push(['手に入れたカードでデッキを組み替えてみよう', 'デッキ作成へ', 'deck']);
   if (!tips.length) tips.push(['デイリークエストを進めて、ゴールドをためよう', '対戦へ', 'battle']);
   return h('div', { class: 'm-guide' }, h('span', { class: 'm-guide-label' }, '次にやること'),
     tips.slice(0, 2).map(([txt, btn, g]) => h('div', { class: 'm-guide-item' }, h('span', {}, txt), btn ? h('button', { class: 'primary small', 'data-go': g }, btn) : null)));
+}
+
+/** キャンペーンで次に挑戦できる（未クリアで解放済みの）ステージ。S.campaign が未取得なら null */
+function metaNextStage() {
+  const c = S.campaign;
+  return (c && c.stages && c.stages.find((x) => x.unlocked && !x.cleared)) || null;
+}
+
+/** トップ画面: キャンペーンの進行を取得して「次にやること」を更新する */
+function metaRefreshCampaign() {
+  api('/api/campaign').then((c) => {
+    if (!c || !c.stages) return;
+    const before = JSON.stringify(metaNextStage());
+    S.campaign = c;
+    const g = S.screen === 'top' && $('#scr-top .m-guide');
+    if (g && JSON.stringify(metaNextStage()) !== before) g.replaceWith(metaGuide(S.profile));
+  }).catch(() => {});
 }
 
 function metaDailyPanel(p) {
@@ -130,6 +149,9 @@ function renderResultModal(modal) {
     return;
   }
   if (!m.toasted) { m.toasted = true; metaToastAchievements(m.achievements); }
+  // 同じ結果を描き直さない（開封演出のやり直しやスクロール位置のリセットを防ぐ）
+  if (modal.querySelector('.m-result') && modal._metaEnd === m && !modal.classList.contains('hidden')) return;
+  modal._metaEnd = m;
   const res = m.result || (m.draw ? 'draw' : m.won ? 'win' : 'loss');
   const title = { win: 'VICTORY', loss: 'DEFEAT', draw: 'DRAW' }[res];
   const close = () => { modal.classList.add('hidden'); S.matchEnd = null; S.view = null; };
@@ -149,14 +171,16 @@ function renderResultModal(modal) {
       h('div', { class: 'm-gold-now' }, `所持 ${(m.gold || 0).toLocaleString()} G`)),
     m.campaign ? h('div', { class: 'm-rewards m-campaign' }, h('div', { class: 'm-rw-title' }, `キャンペーン「${m.campaign.name}」${m.campaign.firstClear ? '初クリア！' : 'クリア'}`),
       m.campaign.firstClear ? h('div', { class: 'm-rw' }, h('span', {}, '初回クリア報酬'), h('b', {}, m.campaign.text || '')) : h('div', { class: 'm-gold-now' }, '初回クリア報酬は受け取り済みです'),
-      m.campaign.next ? h('div', { class: 'm-gold-now' }, `次の相手「${m.campaign.next}」に挑戦できます`) : null) : null,
+      metaRewardCards(m.campaign),
+      m.campaign.next && !m.next ? h('div', { class: 'm-gold-now' }, `次の相手「${m.campaign.next}」に挑戦できます`) : null) : null,
     m.quests && m.quests.length ? h('div', { class: 'm-rewards' }, h('div', { class: 'm-rw-title' }, 'デイリークエスト'),
       m.quests.some((q) => q.done) ? h('div', { class: 'm-gold-now' }, '達成したクエストの報酬はトップ画面で受け取れます') : null,
       m.quests.map((q) => h('div', { class: 'm-qrow' + (q.done ? ' done' : '') },
         h('span', {}, q.desc), h('b', {}, q.done ? `達成！ ${q.reward} G` : `${q.progress}/${q.goal}（+${q.add}）`)))) : null,
     h('div', { class: 'm-btns' },
-      m.again ? h('button', { class: 'primary', onclick: () => { close(); send(m.again); } }, 'もう一度（同じ設定で）') : null,
-      h('button', { class: m.again ? '' : 'primary', onclick: () => { close(); send({ t: 'leaveMatch' }); go('top'); } }, 'トップへ戻る'),
+      m.next ? h('button', { class: 'primary m-next', onclick: () => { close(); S.campaign = null; send(m.next); } }, `次のステージへ（${m.campaign.next}）`) : null,
+      m.again ? h('button', { class: m.next ? '' : 'primary', onclick: () => { close(); send(m.again); } }, m.next ? 'もう一度' : 'もう一度（同じ設定で）') : null,
+      h('button', { class: m.again || m.next ? '' : 'primary', onclick: () => { close(); send({ t: 'leaveMatch' }); go('top'); } }, 'トップへ戻る'),
       h('button', { onclick: () => { m.dismissed = true; modal.classList.add('hidden'); } }, '盤面を見る'))));
   modal.classList.remove('hidden');
   modal.onclick = null;
@@ -181,14 +205,26 @@ function metaPackOrder(sets) {
   return sets.map((s, i) => [s, i]).sort((a, b) => pct(a[0]) - pct(b[0]) || a[1] - b[1]).map(([s]) => s);
 }
 
+/** 対戦結果: キャンペーン報酬で手に入れたカード（パックの中身・カード報酬）。タップで拡大 */
+function metaRewardCards(c) {
+  if (!c || !c.firstClear || !c.cards || !c.cards.length) return null;
+  const pack = { cards: c.cards, before: c.before || {} };
+  const fresh = c.cards.filter((id, i) => !pack.before[id] && c.cards.indexOf(id) === i).length;
+  const w = Math.max(72, Math.min(104, Math.floor((Math.min(innerWidth * 0.94, 480) - 60) / 4) - 8));
+  return h('div', { class: 'm-reward-cards' },
+    h('div', { class: 'm-rw-sub' }, `手に入れたカード ${c.cards.length}枚`, fresh ? h('span', { class: 'm-sub' }, `新しいカード ${fresh}種類`) : null, h('span', { class: 'm-hint' }, 'タップで拡大')),
+    h('div', { class: 'grid reveal' }, c.cards.map((id, i) => metaPackCard(id, i, pack, { w, zoom: true }))));
+}
+
 /** ショップ: 開封結果のカード（NEW と所持数の変化） */
-function metaPackCard(id, i, pack) {
+function metaPackCard(id, i, pack, { w = 160, zoom = false } = {}) {
   const before = (pack.before && pack.before[id]) || 0;
   // 同じパックに同じカードが複数ある場合は、何枚目かで数える
   const k = pack.cards.slice(0, i).filter((x) => x === id).length;
   const from = before + k, to = from + 1;
   const cell = h('div', { class: 'cell m-pack-cell' });
-  const c = cardEl(S.cardMap[id], { w: 160 });
+  const def = S.cardMap[id] || { id, name: id };
+  const c = cardEl(def, { w, onclick: zoom ? () => openZoom(def) : undefined });
   c.style.animationDelay = `${i * 0.12}s`;
   cell.append(c);
   if (from === 0) cell.append(h('div', { class: 'm-new' }, 'NEW'));
@@ -204,6 +240,36 @@ function metaSellNote() {
     h('b', {}, '売却価格'),
     h('div', {}, `${keep + 1}枚目以降（デッキに入れられない余り）は定価の${Math.round(r.sellRate * 100)}%、${keep}枚目までは${Math.round(r.sellRateCore * 100)}%で売れます。`),
     h('div', { class: 'muted' }, '例: レア（定価200G）の5枚目以降は48G、4枚目までは20G。'));
+}
+
+/** そのカードを使っているデッキ（枚数の多い順） */
+function metaDeckUsage(id) {
+  return ((S.profile && S.profile.decks) || []).filter((d) => d.cards && d.cards[id] > 0).map((d) => ({ name: d.name, n: d.cards[id] })).sort((a, b) => b.n - a.n);
+}
+
+/** 売却ボタンの処理。デッキで使っている枚数を下回るときは、影響するデッキを示して確認する */
+async function metaSell(c) {
+  const after = c.owned - 1;
+  const affected = metaDeckUsage(c.id).filter((d) => d.n > after);
+  let force = false;
+  if (affected.length) {
+    const names = affected.map((d) => `・${d.name}（${d.n}枚使用）`).join('\n');
+    if (!confirm(`「${c.name}」はデッキで使用中です。\n${names}\n\n売却すると所持数が${after}枚になり、これらのデッキは枚数が足りず対戦に使えなくなります。売却しますか？`)) return null;
+    force = true;
+  }
+  let r = await api('/api/shop/sell', 'POST', { id: c.id, force });
+  // 画面の情報が古かった場合は、サーバーの返したデッキ名で確認する
+  if (!r.ok && r.needConfirm && !force) {
+    if (!confirm(r.error + '\n\n売却しますか？')) return null;
+    r = await api('/api/shop/sell', 'POST', { id: c.id, force: true });
+  }
+  return r;
+}
+
+/** パック購入。コンプリート済みのセットなら確認する */
+function metaConfirmPack(code) {
+  const c = metaSetCollection(code);
+  return !(c && c.total > 0 && c.owned >= c.total) || confirm('このセットはコンプリート済みです。買いますか？\n（新しいカードは出ません。余ったカードは売却できます）');
 }
 
 // 終了した試合の画面から、上部メニュー（ロゴなど）で離れたときは試合を片付ける

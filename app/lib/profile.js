@@ -229,20 +229,33 @@ class Profile {
     return { ok: true, gold: this.data.gold, achievements };
   }
 
-  sell(defId, count = 1) {
+  /** そのカードを使っているデッキ（[{ id, name, n }]、枚数の多い順） */
+  deckUsage(defId) {
+    return this.data.decks.filter((k) => (k.cards[defId] || 0) > 0).map((k) => ({ id: k.id, name: k.name, n: k.cards[defId] })).sort((a, b) => b.n - a.n);
+  }
+
+  /**
+   * カードを売る。売った後の所持数がデッキで使っている枚数を下回る場合は、
+   * opts.force が true のときだけ売る（そうでなければ使用中のデッキ名を返して拒否）
+   */
+  sell(defId, count = 1, opts = {}) {
     const d = typeof defId === 'string' && Object.prototype.hasOwnProperty.call(this.store.defs, defId) ? this.store.defs[defId] : null;
     if (!d || isBasic(d) || d.rarity === 'token') return { ok: false, error: '売却できないカードです' };
     const have = this.data.collection[defId] || 0;
     count = intIn(count, 1, Math.max(1, have));
     if (!count || have < count) return { ok: false, error: '所持数が足りません' };
     // デッキで使用中の枚数を下回らないか確認
-    const used = Math.max(0, ...this.data.decks.map((k) => k.cards[defId] || 0));
+    const affected = this.deckUsage(defId).filter((k) => k.n > have - count);
+    if (affected.length && !(opts && opts.force === true)) {
+      const names = affected.map((k) => `「${k.name}」（${k.n}枚）`).join('、');
+      return { ok: false, needConfirm: true, decks: affected, error: `このカードはデッキ${names}で使用中です。売却するとデッキの枚数が足りなくなり、そのデッキでは対戦できなくなります。` };
+    }
     let g = 0;
     for (let i = 0; i < count; i++) g += this.sellPrice(d, have - i);
     this.data.collection[defId] = have - count;
     this.data.gold += g;
     this.save();
-    return { ok: true, gold: this.data.gold, earned: g, warning: have - count < used ? 'デッキで使用中のカードが所持数を下回りました' : null };
+    return { ok: true, gold: this.data.gold, earned: g, warning: affected.length ? `デッキ${affected.map((k) => `「${k.name}」`).join('')}のカードが足りなくなりました。デッキ作成で入れ替えてください` : null };
   }
 
   // ---- デイリー・クエスト ----

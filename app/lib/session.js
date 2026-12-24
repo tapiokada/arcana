@@ -57,13 +57,29 @@ class Session {
   }
 
   handle(m) {
+    if (!m || typeof m !== 'object' || Array.isArray(m) || typeof m.t !== 'string') return this.error('メッセージの形式が不正です');
     switch (m.t) {
       case 'startAI': return this.startAI(m.deckId, { level: m.level, stage: m.stage });
       case 'online': return this.startOnline(m.mode, m.deckId, m.code);
       case 'cancel': case 'leaveMatch': this.leave(); return;
       case 'action': return this.localAction(m.action);
-      default: return;
+      default: return this.error('不明な操作です');
     }
+  }
+
+  /** 勝敗のついていない試合の最中か（新しい対戦を始める前に、今の試合を壊さないための確認） */
+  inLiveMatch() {
+    if (this.mode !== 'match' || this.rewarded) return false;
+    if (this.game) return this.game.winner === null;
+    return !!(this.lastView && this.lastView.winner === null);
+  }
+
+  /** 新しい対戦を始める前の共通チェック。問題があればエラーメッセージを返す（今の試合・状態は変えない） */
+  startError(deckId) {
+    if (this.inLiveMatch()) return '対戦中です。新しい対戦を始めるには、先に今の対戦を終えてください';
+    if (typeof deckId !== 'string' || !deckId) return 'デッキを選択してください';
+    const d = this.myDeck(deckId);
+    return d.error || null;
   }
 
   myDeck(deckId) {
@@ -79,14 +95,18 @@ class Session {
   // ---------- AI対戦 ----------
   // opts.level: 'easy' | 'normal' | 'hard'（フリー対戦）/ opts.stage: キャンペーンのステージID
   startAI(deckId, opts = {}) {
-    if (this.mode !== 'idle') this.leave();
-    const d = this.myDeck(deckId);
-    if (d.error) return this.error(d.error);
-    const defs = this.store.defs;
-    const defList = Object.values(defs).filter((x) => x.set);
+    // 入力をすべて確認してから今の状態を片付ける（不正な要求で今の試合が投了扱いにならないように）
+    const err = this.startError(deckId);
+    if (err) return this.error(err);
+    if (opts.stage !== undefined && opts.stage !== null && typeof opts.stage !== 'string') return this.error('ステージの指定が不正です');
+    if (opts.level !== undefined && opts.level !== null && !['easy', 'normal', 'hard'].includes(opts.level)) return this.error('難易度の指定が不正です');
     const stage = opts.stage ? campaign.getStage(opts.stage) : null;
     if (opts.stage && (!stage || !campaign.isUnlocked(this.profile, opts.stage))) return this.error('このステージはまだ挑戦できません');
-    const level = stage ? stage.level : (LEVELS[opts.level] && ['easy', 'normal', 'hard'].includes(opts.level) ? opts.level : 'normal');
+    if (this.mode !== 'idle') this.leave();
+    const d = this.myDeck(deckId);
+    const defs = this.store.defs;
+    const defList = Object.values(defs).filter((x) => x.set);
+    const level = stage ? stage.level : (LEVELS[opts.level] ? opts.level : 'normal');
     const aiDeck = stage ? campaign.stageDeck(stage, defList, Date.now()) : buildAIDeckInfo(defList, Date.now(), { level });
     this.kind = 'ai';
     this.mode = 'match';
@@ -106,9 +126,13 @@ class Session {
 
   // ---------- オンライン ----------
   startOnline(mode, deckId, code) {
+    const err = this.startError(deckId);
+    if (err) return this.error(err);
+    if (!['queue', 'create', 'join'].includes(mode)) return this.error('対戦方法の指定が不正です');
+    if (mode === 'join' && (typeof code !== 'string' || !/^[A-Za-z0-9]{1,16}$/.test(code.trim()))) return this.error('ルームコードを正しく入力してください');
+    if (mode === 'join') code = code.trim().toUpperCase();
     if (this.mode !== 'idle') this.leave();
     const d = this.myDeck(deckId);
-    if (d.error) return this.error(d.error);
     const url = this.profile.data.settings.serverUrl;
     this.kind = 'online';
     this.mode = 'searching';
@@ -219,7 +243,8 @@ class Session {
   }
 
   localAction(action) {
-    if (!action) return;
+    const bad = actionError(action);
+    if (bad) return this.error(bad);
     if (this.mode !== 'match') return;
     if (this.kind === 'online' && this.role === 'guest') {
       this.netSend({ t: 'relay', data: { k: 'action', action } });
@@ -227,7 +252,7 @@ class Session {
     }
     if (!this.game) return;
     const r = this.game.act(0, action);
-    if (!r.ok) this.error(r.error);
+    if (!r.ok) this.error(jaError(r.error));
     this.afterChange();
   }
 
@@ -287,6 +312,8 @@ class Session {
       campaign: campaignRes,
       again: this.kind === 'ai' && this.deckId ? (this.campaignStage ? { t: 'startAI', deckId: this.deckId, stage: this.campaignStage } : { t: 'startAI', deckId: this.deckId, level: this.aiLevel }) : null,
     };
+    // キャンペーンで勝ったら、次のステージにそのまま挑戦できるようにする
+    if (campaignRes && campaignRes.nextId && this.deckId) this.lastEnd.next = { t: 'startAI', deckId: this.deckId, stage: campaignRes.nextId };
     this.broadcast(this.lastEnd);
     this.pushStatus();
   }
@@ -312,6 +339,22 @@ class Session {
   }
 }
 
+/** 画面から届いた操作の形式チェック。問題があれば日本語のメッセージ */
+function actionError(a) {
+  if (!a || typeof a !== 'object' || Array.isArray(a) || typeof a.type !== 'string' || a.type.length > 40) return '操作の形式が不正です';
+  if (a.type === 'setStops') {
+    if (!Array.isArray(a.stops) || a.stops.length > ALL_STOPS.length || !a.stops.every((x) => typeof x === 'string' && ALL_STOPS.includes(x))) return 'ストップ（自動で止まるタイミング）の設定が不正です';
+  }
+  return null;
+}
+
+/** エンジン内部の例外（英語）は、そのまま画面に出さず日本語の汎用メッセージにする */
+function jaError(msg) {
+  if (typeof msg === 'string' && /[\u3040-\u30ff\u4e00-\u9fff]/.test(msg)) return msg;
+  console.error('[session] 操作エラー:', msg);
+  return 'その操作はできません';
+}
+
 /** デッキ（カードIDの配列）の色。土地以外のカードの色を多い順に */
 function deckColors(list, defs) {
   const n = {};
@@ -327,4 +370,4 @@ function endReason(tail, result, myName) {
   return myName && line.startsWith(myName + ' ') ? 'あなた' + line.slice(myName.length + 1) : line;
 }
 
-module.exports = { Session, ALL_STOPS, deckColors, endReason };
+module.exports = { Session, ALL_STOPS, deckColors, endReason, actionError };
