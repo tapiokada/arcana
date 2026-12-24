@@ -27,6 +27,8 @@ const TYPE_JA = { Creature: 'クリーチャー', Instant: 'インスタント',
 const STEP_SHORT = [['upkeep', 'アップキープ'], ['draw', 'ドロー'], ['main1', '第1メイン'], ['beginCombat', '戦闘開始'], ['declareAttackers', '攻撃'], ['declareBlockers', 'ブロック'], ['combatDamage', '戦闘ダメージ'], ['endCombat', '戦闘終了'], ['main2', '第2メイン'], ['end', '終了']];
 // 盤面のカードに小さく出すキーワード（長いものは短くする）
 const KW_SHORT = { '可能なら攻撃する': '要攻撃', 'このターンブロックできない': 'ブロック不可', 'このターンブロックされない': 'ブロックされない' };
+// 盤面のカードが小さいときのキーワードの1文字表記（長押しの拡大表示で全文が読める）
+const KW_ABBR = { 飛行: '飛', 到達: '到', 先制攻撃: '先', 二段攻撃: '二', トランプル: 'ト', 接死: '接', 絆魂: '絆', 警戒: '警', 速攻: '速', 防衛: '防', 威迫: '威', 呪禁: '呪', 破壊不能: '不', 瞬速: '瞬', 要攻撃: '要', ブロック不可: '⊘', ブロックされない: '抜' };
 const circled = (i) => (i < 20 ? String.fromCharCode(0x2460 + i) : `(${i + 1})`);
 // スマホ・タブレット向けの配置にするか（幅が狭い、または横向きで高さが低い）
 const MOBILE_MQ = matchMedia('(max-width: 1000px), (max-height: 500px)');
@@ -136,6 +138,12 @@ function leaveFinishedMatch(to = 'top') {
   go(to);
 }
 function go(screen) {
+  // 別の画面へ移るときは、前の画面のスクロール位置を引き継がない
+  if (S.screen !== screen) {
+    const mainEl = document.querySelector('main');
+    if (mainEl) mainEl.scrollTop = 0;
+    window.scrollTo(0, 0);
+  }
   S.screen = screen;
   document.body.dataset.screen = screen;
   closeSheet();
@@ -170,13 +178,16 @@ function cardEl(c, { w, small, cls = '', onclick, oncontextmenu, preview = true 
   const full = c.imageType === 'full' && c.image;
   // frame: 文字の入っていない枠つき画像。名前・コスト・タイプ・文章・P/T を枠の空欄に重ねて表示する
   const framed = c.imageType === 'frame' && c.image;
-  const el = h('div', { class: `card ${frameClass(c)} ${small ? 'small' : ''} ${full ? 'full' : ''} ${framed ? 'framed' : ''} ${pt ? 'has-pt' : ''} ${c.image ? '' : 'noimg'} ${cls}`, style: w ? `--w:${w}px` : null, onclick, oncontextmenu });
+  // 画像のないトークン: 名前・タイプ・P/T の枠に、クリーチャー・タイプの絵文字を大きく出す
+  const tokenNoImg = !c.image && (c.token || c.rarity === 'token');
+  const el = h('div', { class: `card ${frameClass(c)} ${small ? 'small' : ''} ${full ? 'full' : ''} ${framed ? 'framed' : ''} ${pt ? 'has-pt' : ''} ${c.image ? '' : 'noimg'} ${tokenNoImg ? 'tokencard' : ''} ${cls}`, style: w ? `--w:${w}px` : null, onclick, oncontextmenu });
   const inner = h('div', { class: 'inner' });
   if (full) inner.append(h('img', { class: 'c-full', src: c.image, onerror: (e) => e.target.remove() }));
   if (framed) inner.append(h('img', { class: 'c-frame', src: c.image, onerror: (e) => e.target.remove() }));
   inner.append(
     h('div', { class: 'c-head' }, h('span', { class: 'c-name' }, h('span', {}, c.name)), h('span', { class: 'c-cost', html: manaHtml(c.cost) })),
-    h('div', { class: 'c-art' }, c.image ? h('img', { src: c.image, loading: 'lazy', onerror: (e) => e.target.remove() }) : h('span', { class: 'c-ph' }, c.name)),
+    h('div', { class: 'c-art' }, c.image ? h('img', { src: c.image, loading: 'lazy', onerror: (e) => e.target.remove() })
+      : tokenNoImg ? [h('span', { class: 'c-tok-ico', 'aria-hidden': 'true' }, tokenIcon(c)), h('span', { class: 'c-tok-lb' }, 'トークン')] : h('span', { class: 'c-ph' }, c.name)),
     h('div', { class: 'c-type' }, h('span', {}, c.typeLine || '')),
     h('div', { class: 'c-text', html: manaHtml(esc(c.text)) + (c.flavor && !small ? `<div class="c-flavor" style="font-style:italic;opacity:.7;margin-top:.3em">${esc(c.flavor)}</div>` : '') }),
   );
@@ -189,6 +200,19 @@ function cardEl(c, { w, small, cls = '', onclick, oncontextmenu, preview = true 
     addLongPress(el, c);
   }
   return el;
+}
+// トークンの絵（サブタイプ・名前から選ぶ）
+const TOKEN_ICONS = [
+  [/Beast|獣/, '🐾'], [/Soldier|兵士|Warrior|戦士|Knight|騎士/, '⚔️'], [/Treasure|宝物/, '💰'], [/Food|食物/, '🍖'],
+  [/Construct|Thopter|Golem|Servo|機械|構築物|飛行機械/, '⚙️'], [/Relic|遺物|Clue|手がかり/, '🔮'], [/Rat|ネズミ/, '🐀'],
+  [/Plant|Saproling|苗木|植物|Treefolk/, '🌱'], [/Goblin|ゴブリン/, '👺'], [/Spirit|スピリット|霊/, '👻'], [/Zombie|ゾンビ/, '🧟'],
+  [/Elf|エルフ/, '🧝'], [/Bird|鳥/, '🐦'], [/Wolf|狼/, '🐺'], [/Cat|猫/, '🐈'], [/Insect|昆虫/, '🐞'], [/Dragon|ドラゴン/, '🐉'],
+  [/Elemental|エレメンタル/, '🔥'], [/Human|人間/, '🧑'], [/Snake|蛇/, '🐍'], [/Fish|魚/, '🐟'],
+];
+function tokenIcon(c) {
+  const key = [...(c.subtypes || []), c.name || '', c.typeLine || ''].join(' ');
+  const hit = TOKEN_ICONS.find(([re]) => re.test(key));
+  return hit ? hit[1] : (c.types || []).includes('Artifact') ? '⚙️' : '✦';
 }
 // 画像ごとに空欄の位置が違う枠つき画像は、set.json の frameLayout（%）で位置を上書きする
 function applyFrameLayout(el, fl) {
@@ -312,7 +336,8 @@ function playFx(fx) {
     if (!bar) return;
     const lifeEl = bar.querySelector('.life') || bar;
     const r = lifeEl.getBoundingClientRect();
-    const f = h('div', { class: `lifefx ${d < 0 ? 'minus' : 'plus'}`, style: `left:${Math.round(r.left + r.width / 2)}px;top:${Math.round(r.top)}px` }, (d < 0 ? '−' : '+') + Math.abs(d));
+    // ライフの数字のすぐ右、情報バーの高さの中に出す（上に飛ばすと画面上のバーに隠れるため）
+    const f = h('div', { class: `lifefx inbar ${d < 0 ? 'minus' : 'plus'}`, style: `left:${Math.round(r.right + 4)}px;top:${Math.round(r.top + r.height / 2)}px` }, (d < 0 ? '−' : '+') + Math.abs(d));
     document.body.append(f);
     setTimeout(() => f.remove(), 1400);
     if (d < 0 && !REDUCED_MOTION.matches) bar.classList.add('shake');
@@ -326,14 +351,18 @@ function nextShow() {
   const box = $('#showcase');
   if (!box) return;
   showBusy = true;
-  // 横向きのスマホでは操作欄や盤面を隠さないよう、盤面の右上（相手の土地のあたり）に小さく出す
-  const w = LANDSCAPE_MQ.matches ? 60 : isMobile() ? 150 : 220;
+  // 横向きのスマホでは操作欄や盤面を隠さないよう、盤面の右上（相手の土地のあたり）に小さく出す。
+  // 縦向きのスマホでは画面幅の3割ほどにして、短めに出す
+  const phone = isMobile() && innerWidth < 600;
+  const w = LANDSCAPE_MQ.matches ? 60 : phone ? Math.round(Math.min(100, innerWidth * 0.26)) : isMobile() ? 150 : 220;
+  const ms = phone || LANDSCAPE_MQ.matches ? 900 : 1200;
   box.innerHTML = '';
   box.append(h('div', { class: 'sc-label' }, s.label), cardEl(s.card, { w, preview: false }));
   box.classList.remove('hidden', 'sc-in');
+  box.style.animationDuration = `${ms}ms`;
   void box.offsetWidth;
   box.classList.add('sc-in');
-  setTimeout(() => { box.classList.add('hidden'); box.classList.remove('sc-in'); showBusy = false; nextShow(); }, 1200);
+  setTimeout(() => { box.classList.add('hidden'); box.classList.remove('sc-in'); showBusy = false; nextShow(); }, ms);
 }
 
 // ---------- トップ画面 ----------
@@ -366,9 +395,25 @@ function deckSelect(id) {
   sel.onchange = () => localStorage.setItem('lastDeck', sel.value);
   return sel;
 }
+// 中継サーバーにつながるか（対戦メニューを開くたびに軽く確かめる。15秒以内の結果は使い回す）
+function relayBadge() {
+  const r = S.relay;
+  if (!r || r.url !== S.profile.settings.serverUrl) return h('span', { class: 'relay-badge checking' }, '確認中…');
+  return r.ok ? h('span', { class: 'relay-badge ok' }, '接続OK') : h('span', { class: 'relay-badge off', title: r.error }, '未接続');
+}
+function checkRelay() {
+  const url = S.profile.settings.serverUrl;
+  if (S.relay && S.relay.url === url && Date.now() - S.relay.at < 15000) return;
+  if (S.relayChecking === url) return;
+  S.relayChecking = url;
+  api('/api/relay/check').then((r) => { S.relay = { ...r, url: r.url || url, at: Date.now() }; }).catch(() => { S.relay = { ok: false, url, at: Date.now(), error: '確認できませんでした' }; })
+    .finally(() => { S.relayChecking = null; if (S.screen === 'battle') renderBattle(); });
+}
 function renderBattle() {
   const el = $('#scr-battle');
   el.innerHTML = '';
+  checkRelay();
+  const relay = S.relay && S.relay.url === S.profile.settings.serverUrl ? S.relay : null;
   const st = S.status;
   const sel = deckSelect('battle-deck');
   const deckId = () => sel.value;
@@ -381,8 +426,9 @@ function renderBattle() {
     h('div', { class: 'battle-grid' },
       aiPanel,
       h('div', { class: 'panel' }, h('h3', {}, '通信対戦'),
-        h('p', { class: 'muted' }, `サーバー: ${S.profile.settings.serverUrl}`),
-        h('div', { class: 'row' }, h('button', { class: 'primary', disabled: busy, onclick: () => send({ t: 'online', mode: 'queue', deckId: deckId() }) }, 'ランダムマッチ')),
+        h('p', { class: 'muted relay-line' }, `サーバー: ${S.profile.settings.serverUrl} `, relayBadge()),
+        relay && relay.ok === false ? h('p', { class: 'relay-err' }, relay.error, ' ', h('button', { class: 'small', 'data-go': 'settings' }, '設定を開く')) : null,
+        h('div', { class: 'row' }, h('button', { class: relay && relay.ok === false ? 'relay-off' : 'primary', disabled: busy, onclick: () => send({ t: 'online', mode: 'queue', deckId: deckId() }) }, 'ランダムマッチ')),
         h('h3', {}, '友人と対戦（ルーム）'),
         h('div', { class: 'row' }, h('button', { disabled: busy, onclick: () => send({ t: 'online', mode: 'create', deckId: deckId() }) }, 'ルームを作成')),
         h('div', { class: 'row', style: 'margin-top:8px' }, code, h('button', { disabled: busy, onclick: () => send({ t: 'online', mode: 'join', code: code.value.trim(), deckId: deckId() }) }, 'ルームに参加')))),
@@ -656,28 +702,39 @@ function renderShop() {
     }
   } else {
     const buy = S.shopTab === 'buy';
-    const list = S.cards.filter((c) => !c.basic && (buy || c.owned > 0)).sort((a, b) => b.price - a.price || a.name.localeCompare(b.name));
+    const keep = S.profile.shopRules.sellKeep;
+    // 売却は初期状態では余り（5枚目以降）だけを出す。「すべて」で4枚目までのカードも出す
+    let list = S.cards.filter((c) => !c.basic && (buy || c.owned > 0)).sort((a, b) => b.price - a.price || a.name.localeCompare(b.name));
     if (!buy) {
       el.append(metaSellNote());
-      // 余り（5枚目以降）が多いカードを先に
-      const keep = S.profile.shopRules.sellKeep;
-      list.sort((a, b) => (b.owned > keep) - (a.owned > keep) || b.sellPrice - a.sellPrice || a.name.localeCompare(b.name));
+      const spareN = list.filter((c) => c.owned > keep).length;
+      const ft = (k, l) => h('button', { class: !!S.sellAll === k ? 'on' : '', 'aria-pressed': !!S.sellAll === k ? 'true' : 'false', onclick: () => { S.sellAll = k; renderShop(); } }, l);
+      el.append(h('div', { class: 'tabs m-sellfilter' }, ft(false, `余りのみ（${keep + 1}枚目以降）${spareN}`), ft(true, `すべての所持カード ${list.length}`)));
+      if (!S.sellAll) list = list.filter((c) => c.owned > keep);
+      // 余りの多いカードを先に、その中では売値の高い順
+      list.sort((a, b) => (b.owned > keep) - (a.owned > keep) || (b.owned - keep) - (a.owned - keep) || b.sellPrice - a.sellPrice || a.name.localeCompare(b.name));
     }
-    if (!list.length) el.append(h('p', { class: 'muted' }, '売却できるカードがありません'));
+    if (!list.length) el.append(h('p', { class: 'muted' }, buy ? '購入できるカードがありません' : S.sellAll ? '売却できるカードがありません' : `余っているカード（${keep + 1}枚目以降）はありません。4枚目までのカードを売るときは「すべての所持カード」を選んでください`));
     el.append(h('div', { class: 'grid' }, list.map((c) => {
       const used = buy ? 0 : Math.max(0, ...metaDeckUsage(c.id).map((d) => d.n));
+      const risky = !buy && (c.sellRisk || []).length > 0;
       return h('div', { class: 'cell' }, cardEl(c, { w: 150 }),
-      h('div', { class: 'under' }, `所持 ${c.owned}`, !buy && c.owned > S.profile.shopRules.sellKeep ? h('span', { class: 'm-extra' }, ` 余り${c.owned - S.profile.shopRules.sellKeep}`) : null),
+      h('div', { class: 'under' }, `所持 ${c.owned}`, !buy && c.owned > keep ? h('span', { class: 'm-extra' }, ` 余り${c.owned - keep}`) : null),
       used ? h('div', { class: 'under m-inuse' + (c.owned <= used ? ' warn' : ''), title: metaDeckUsage(c.id).map((d) => `${d.name}: ${d.n}枚`).join('\n') }, `デッキで使用中 ${used}枚`) : null,
       h('div', { class: 'row', style: 'justify-content:center;margin-top:4px' },
-        h('button', { onclick: async () => {
-          const r = buy ? await api('/api/shop/buy', 'POST', { id: c.id }) : await metaSell(c);
-          if (!r) return;
-          if (!r.ok) return toast(r.error);
-          if (r.warning) toast(r.warning);
-          if (buy) metaToastAchievements(r.achievements); else SFX.play('coin');
-          await refresh();
-        } }, buy ? `購入 ${c.price} G` : `売却 +${c.sellPrice} G`)));
+        h('button', { class: risky ? 'm-sell-risky' : '', title: risky ? '売る前に確認します' : null, onclick: async (e) => {
+          const b = e.currentTarget;
+          if (b.disabled) return;
+          b.disabled = true;
+          try {
+            const r = buy ? await api('/api/shop/buy', 'POST', { id: c.id }) : await metaSell(c);
+            if (!r) return;
+            if (!r.ok) return toast(r.error);
+            if (r.warning) toast(r.warning);
+            if (buy) metaToastAchievements(r.achievements); else { SFX.play('coin'); metaSoldToast(c, r, refresh); }
+            await refresh();
+          } finally { b.disabled = false; }
+        } }, buy ? `購入 ${c.price} G` : `売却 +${c.sellPrice} G${risky ? ' …' : ''}`)));
     })));
   }
 }
@@ -792,7 +849,14 @@ function targetChips(v, ids, srcCard) {
     const pt = c.power !== undefined && c.power !== null ? ` ${c.power}/${c.toughness}` : '';
     const dmg = c.damage && !where ? `（ダメージ${c.damage}）` : '';
     const tp = !where && c.tapped ? '（タップ）' : '';
-    const label = `${mine ? 'あなた' : '相手'}${where ? 'の' + where : ''}：${c.name}${pt}${dmg}${tp}`;
+    // 戦闘中の状態と、ついているオーラ・装備品
+    const atk = !where && v.combat && v.combat.attackers.find((a) => a.id === c.id);
+    const blk = !where && v.combat && v.combat.attackers.some((a) => a.blockers.includes(c.id));
+    const combat = atk ? (atk.blockers.length ? '［攻撃中・ブロックされた］' : '［攻撃中］') : blk ? '［ブロック中］' : '';
+    const att = where ? [] : v.battlefield.filter((x) => x.attachedTo === c.id);
+    const isEq = (x) => (x.subtypes || []).includes('Equipment') || /装備品/.test(x.typeLine || '');
+    const attTxt = att.length ? `（${[att.some(isEq) ? '+装備' : null, att.some((x) => !isEq(x)) ? '+オーラ' : null].filter(Boolean).join('')}）` : '';
+    const label = `${mine ? 'あなた' : '相手'}${where ? 'の' + where : ''}：${c.name}${pt}${dmg}${tp}${combat}${attTxt}`;
     return { id, mine, kind: where ? 2 : 1, label, title: c.text || c.name, card: c };
   });
   // 名前も状態も同じものが残る場合は番号をつけて区別する（押す前に盤面のカードが光るので位置で見分けられる）
@@ -984,8 +1048,13 @@ function renderGame() {
     if (!label && blockMap[c.id]) label = '→ ' + atkName(blockMap[c.id]);
     if (!label && c.attachedTo) label = '⇢ ' + nameOf(c.attachedTo);
     const card = cardEl(c, { small: true, cls: onclick ? 'clickable' : '' });
+    // キーワード: 普段は「飛行」のように書き、カードが小さくて入らないときは「飛」のような1文字に切り替える（fitKeywords）
     const kws = (c.keywordsJa || []).map((k) => KW_SHORT[k] || k);
-    if (kws.length) card.append(h('div', { class: 'kws' }, kws.slice(0, 3).map((k) => h('span', {}, k)), kws.length > 3 ? h('span', {}, `+${kws.length - 3}`) : null));
+    if (kws.length) {
+      card.append(h('div', { class: 'kws', title: kws.join('・'), 'aria-label': kws.join('・') },
+        kws.slice(0, 4).map((k) => h('span', { 'data-kw': k }, h('i', { class: 'kl' }, k), h('i', { class: 'ks' }, KW_ABBR[k] || k.slice(0, 1)))),
+        kws.length > 4 ? h('span', {}, `+${kws.length - 4}`) : null));
+    }
     return h('div', { class: cls, onclick, 'data-tid': c.id },
       card,
       atkNum[c.id] ? h('div', { class: 'anum', title: `攻撃クリーチャー${atkNum[c.id]}` }, atkNum[c.id]) : null,
@@ -1080,11 +1149,26 @@ function renderGame() {
     let srcCard = null;
     if (targeting.kind === 'action') srcCard = targeting.action.cardId ? myHand.find((c) => c.id === targeting.action.cardId) : v.battlefield.find((c) => c.id === targeting.action.permId);
     const chipList = targetChips(v, curSlot.options, srcCard);
+    // タッチ操作では、1回目のタップで盤面のカードを光らせて「この対象に決定」に変え、2回目で決定する（押し間違い防止）。
+    // マウスでは1回のクリックで決定する
+    const armChip = (btn, t) => {
+      for (const b of btn.parentNode.querySelectorAll('.tchip.armed')) { b.classList.remove('armed'); b.textContent = b.dataset.label; hlTarget(b.dataset.tid, false); }
+      btn.classList.add('armed');
+      btn.textContent = '';
+      btn.append(h('b', {}, '✓ この対象に決定'), h('small', {}, t.label));
+      hlTarget(t.id, true);
+      const tgt = document.querySelector(`#scr-game .slot[data-tid~="${t.id}"], #scr-game .pbar[data-tid="${t.id}"]`);
+      if (tgt && tgt.scrollIntoView) tgt.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
     prompt.append(h('div', { class: 'chips' }, chipList.map((t) => h('button', {
-      class: `tchip ${t.mine ? 'mine' : 'theirs'}`, 'data-tid': t.id, title: t.title,
-      onclick: () => pickTarget(t.id),
-      onpointerenter: (e) => { hlTarget(t.id, true); if (t.card && e.pointerType === 'mouse') showPreview(t.card); }, onpointerleave: () => hlTarget(t.id, false), onpointerdown: () => hlTarget(t.id, true),
-      onfocus: () => hlTarget(t.id, true), onblur: () => hlTarget(t.id, false),
+      class: `tchip ${t.mine ? 'mine' : 'theirs'}`, 'data-tid': t.id, 'data-label': t.label, title: t.title,
+      onclick: (e) => {
+        const btn = e.currentTarget;
+        if (lastPointerType !== 'mouse' && !btn.classList.contains('armed')) { armChip(btn, t); return; }
+        pickTarget(t.id);
+      },
+      onpointerenter: (e) => { hlTarget(t.id, true); if (t.card && e.pointerType === 'mouse') showPreview(t.card); }, onpointerleave: (e) => { if (!e.currentTarget.classList.contains('armed')) hlTarget(t.id, false); }, onpointerdown: () => hlTarget(t.id, true),
+      onfocus: () => hlTarget(t.id, true), onblur: (e) => { if (!e.currentTarget.classList.contains('armed')) hlTarget(t.id, false); },
     }, t.label)),
       curSlot.optional ? h('button', { onclick: () => pickTarget(null), style: 'border-style:dashed' }, '選ばない（0体）') : null));
     if (targeting.kind === 'action') buttons.append(h('button', { onclick: () => { S.ui = {}; renderGame(); } }, 'キャンセル'));
@@ -1230,6 +1314,7 @@ function renderGame() {
   else pv.append(h('div', { class: 'muted', style: 'align-self:center' }, 'カードにマウスを乗せると拡大表示'));
   const side = mobile ? null : h('div', { class: 'side' }, pv, log, h('div', { class: 'tools' }, ...gameTools(v, false)));
   el.append(h('div', { class: 'board' }, field, side));
+  layoutBattlefield();
   if (sheetOpen('game')) { const b = $('#sheet .sheet-body'); if (b) b.replaceChildren(...gameMenuBody(v).filter(Boolean)); }
 
   // マリガンのモーダル / 結果
@@ -1340,7 +1425,54 @@ function fitCardText(root = document) {
     box.style.fontSize = `${TEXT_EM * lo}em`;
   }
 }
-function fitCards() { fitCardNames(); fitCardText(); }
+// 盤面のキーワード: どれかが入り切らない（「ト…」のように切れる）カードは、すべて1文字表記にする
+function fitKeywords(root = document) {
+  for (const box of root.querySelectorAll('.card .kws')) {
+    box.removeAttribute('data-short');
+    const spans = [...box.querySelectorAll('span[data-kw]')];
+    if (!spans.length || !box.offsetWidth) continue;
+    const card = box.closest('.card');
+    if (!card) continue;
+    // 欄の幅（カードの64%）に、どれか1語が入り切らないか、2段を超えて文章を隠すなら短くする
+    const room = card.offsetWidth * 0.64 - 6;
+    const tooWide = spans.some((x) => { const l = x.querySelector('.kl'); return l && l.offsetWidth > room; });
+    const tooTall = box.offsetHeight > card.offsetHeight * 0.36;
+    if (tooWide || tooTall) box.setAttribute('data-short', '');
+  }
+}
+// 縦向きのスマホ: 盤面のカードが少ないときは、パーマネントと土地を横に並べて欄の高さいっぱいまで大きくする。
+// 縦に分けたほうが大きくなるとき（枚数が多いとき）は縦に分ける
+function layoutBattlefield() {
+  const portrait = isMobile() && !LANDSCAPE_MQ.matches;
+  for (const bf of document.querySelectorAll('#scr-game .bf-half')) {
+    const perms = bf.querySelector('.zone.perms');
+    const lands = bf.querySelector('.zone.lands');
+    bf.classList.remove('bf-row');
+    if (!portrait || !perms || !lands) continue;
+    const nP = perms.children.length ? parseFloat(perms.style.getPropertyValue('--n')) || 1 : 0;
+    const nL = lands.children.length ? parseFloat(lands.style.getPropertyValue('--n')) || 1 : 0;
+    if (!nP) continue;
+    const H = bf.clientHeight;
+    const W = bf.clientWidth - 8;
+    // style.css の --maxw-perm / --maxw-land と同じ上限（スマホ 90/56、タブレット 140/76）
+    const phone = innerWidth < 600;
+    const cap = phone ? 90 : 140;
+    const landCap = phone ? 56 : 76;
+    const gap = 7;
+    const vpad = 18;
+    // 縦に分けたとき（パーマネント 70%・土地 30%）
+    const colW = Math.min(cap, (H * 0.7 - vpad) / 1.4, (W - 8) / nP - gap);
+    // 横に並べたとき（style.css の .bf-half.side と同じ配分）
+    const fp = nP + 1;
+    const fl = nL ? nL * 0.45 + 0.8 : 0;
+    const pw = (W - (nL ? 8 : 0)) * fp / (fp + fl);
+    const rowW = Math.min(cap, (H - vpad) / 1.4, (pw - 8) / nP - gap);
+    const landW = nL ? Math.min(landCap, (H - vpad) * 0.82 / 1.4, (W - pw - 8) / nL - gap) : 99;
+    if (rowW > colW + 4 && landW >= 30) bf.classList.add('bf-row');
+  }
+}
+window.addEventListener('resize', () => { if (S.screen === 'game') layoutBattlefield(); });
+function fitCards() { fitCardNames(); fitCardText(); fitKeywords(); }
 let fitPending = false;
 new MutationObserver(() => {
   if (fitPending) return;

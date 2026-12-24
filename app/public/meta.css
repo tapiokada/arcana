@@ -248,3 +248,26 @@ button.small { padding: 4px 10px; font-size: 12px; }
   .m-result .m-btns button { white-space: normal; font-size: 12px; line-height: 1.25; }
 }
 .m-pa-win img + .m-pa-symbig { display: none; }
+
+/* 売却: 絞り込み・確認が必要なボタン・取り消しトースト */
+.m-sellfilter { flex-wrap: wrap; margin: 10px 0 4px; }
+button.m-sell-risky { border-style: dashed; }
+#toast div.m-undo-toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; }
+#toast .m-undo { background: #2d6a46; border-color: #6fe29a; color: #fff; font-weight: 800; min-height: 36px; }
+
+/* 結果モーダル: 縦向きでは見出し・報酬の囲みは普通に並べる */
+.m-res-head, .m-res-body { display: contents; }
+/* 横向きのスマホ（高さが低い）: 左に見出し・理由・概要、右に報酬（スクロール）とボタン（常に見える） */
+@media (max-height: 500px) {
+  #modal .box.m-result { width: min(880px, 96vw); max-width: 96vw; max-height: calc(100dvh - 16px); padding: 12px 14px; overflow: hidden;
+    display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "head body" "head btns"; gap: 0 14px; }
+  .m-res-head { display: flex; grid-area: head; flex-direction: column; justify-content: center; align-items: center; min-height: 0; overflow: auto; }
+  .m-res-head .result { font-size: 34px; margin: 0 0 4px; }
+  .m-res-head .m-reason { font-size: 13px; }
+  .m-res-head .m-facts { flex-direction: column; gap: 2px; margin-bottom: 0; }
+  .m-res-body { display: block; grid-area: body; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+  .m-res-body .m-rewards { margin: 0 0 6px; padding: 6px 10px; font-size: 13px; }
+  .m-result .m-btns { grid-area: btns; position: static; margin: 6px 0 0; padding: 6px 0 0; gap: 6px; }
+  .m-result .m-btns button { flex: 1 1 auto; min-width: 0; padding: 7px 8px; font-size: 13px; white-space: nowrap; }
+  .m-result .m-btns button.m-next { flex-basis: 100%; }
+}

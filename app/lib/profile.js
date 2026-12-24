@@ -12,6 +12,10 @@ const PRICES = { common: 20, uncommon: 60, rare: 200, mythic: 500, basic: 0 };
 const SELL_RATE = 0.24;
 const SELL_RATE_CORE = 0.1;
 const SELL_KEEP = DECK_RULES.maxCopies;
+// 売却の取り消し: 直前の1回の売却だけ、この時間内なら売った額ちょうどで買い戻せる（得はしない）
+const SELL_UNDO_MS = 10000;
+// この額以上で売れるカードは、売る前に確認する
+const SELL_CONFIRM_PRICE = 100;
 const PACK_PRICE = 150;
 const PACK_SLOTS = { common: 5, uncommon: 2, rare: 1 };
 const PACK_SIZE = Object.values(PACK_SLOTS).reduce((a, b) => a + b, 0);
@@ -184,6 +188,18 @@ class Profile {
     return Math.floor(this.price(def) * (have > SELL_KEEP ? SELL_RATE : SELL_RATE_CORE));
   }
 
+  /**
+   * 1枚売る前に確認したほうがよい理由（空なら確認不要）
+   * last: 最後の1枚 / rare: 余りでないレア・神話レア / price: 売値が100G以上
+   */
+  sellRisk(def, have = this.data.collection[def.id] || 0) {
+    const r = [];
+    if (have <= 1) r.push('last');
+    if ((def.rarity === 'rare' || def.rarity === 'mythic') && have <= SELL_KEEP) r.push('rare');
+    if (this.sellPrice(def, have) >= SELL_CONFIRM_PRICE) r.push('price');
+    return r;
+  }
+
   /** パックを販売しているセットか */
   isPackable(setCode) {
     return typeof setCode === 'string' && this.store.sets.some((s) => s.code === setCode)
@@ -252,10 +268,33 @@ class Profile {
     }
     let g = 0;
     for (let i = 0; i < count; i++) g += this.sellPrice(d, have - i);
+    // 画面からの売却（opts.requireConfirm）では、最後の1枚・余りでないレア・高額カードは確認済み（opts.confirmed）のときだけ売る
+    if (opts && opts.requireConfirm && opts.confirmed !== true) {
+      const reasons = [...new Set(Array.from({ length: count }, (_, i) => this.sellRisk(d, have - i)).flat())];
+      if (reasons.length) return { ok: false, needConfirm: true, kind: 'value', reasons, price: g, error: `「${d.name}」を ${g} G で売却します。よろしいですか？` };
+    }
     this.data.collection[defId] = have - count;
     this.data.gold += g;
     this.save();
-    return { ok: true, gold: this.data.gold, earned: g, warning: affected.length ? `デッキ${affected.map((k) => `「${k.name}」`).join('')}のカードが足りなくなりました。デッキ作成で入れ替えてください` : null };
+    // 取り消し用の札（サーバーのメモリにだけ置く。次の売却・取り消し・時間切れで無効）
+    this.lastSale = { token: crypto.randomBytes(12).toString('hex'), defId, count, earned: g, at: +this.now() };
+    return { ok: true, gold: this.data.gold, earned: g, undoToken: this.lastSale.token, undoMs: SELL_UNDO_MS, warning: affected.length ? `デッキ${affected.map((k) => `「${k.name}」`).join('')}のカードが足りなくなりました。デッキ作成で入れ替えてください` : null };
+  }
+
+  /**
+   * 直前の売却を取り消す。売った額ちょうどを支払ってカードを戻す。
+   * 取り消せるのは最後の1回の売却だけで、SELL_UNDO_MS 以内・1回限り。
+   */
+  undoSell(token) {
+    const s = this.lastSale;
+    if (!s || typeof token !== 'string' || token !== s.token) return { ok: false, error: '取り消せる売却がありません' };
+    this.lastSale = null;
+    if (+this.now() - s.at > SELL_UNDO_MS) return { ok: false, error: '取り消せる時間（10秒）を過ぎました' };
+    if (this.data.gold < s.earned) return { ok: false, error: 'ゴールドが足りないため取り消せません' };
+    this.data.gold -= s.earned;
+    this.data.collection[s.defId] = (this.data.collection[s.defId] || 0) + s.count;
+    this.save();
+    return { ok: true, gold: this.data.gold, id: s.defId, count: s.count, paid: s.earned };
   }
 
   // ---- デイリー・クエスト ----
@@ -366,4 +405,4 @@ class Profile {
   reward(kind, won) { return this.recordMatch({ kind, result: won ? 'win' : 'loss' }).reward; }
 }
 
-module.exports = { Profile, intIn, BUY_MAX, PRICES, PACK_PRICE, PACK_SLOTS, PACK_SIZE, SELL_RATE, SELL_RATE_CORE, SELL_KEEP, REWARDS };
+module.exports = { Profile, intIn, BUY_MAX, PRICES, PACK_PRICE, PACK_SLOTS, PACK_SIZE, SELL_RATE, SELL_RATE_CORE, SELL_KEEP, SELL_UNDO_MS, SELL_CONFIRM_PRICE, REWARDS };

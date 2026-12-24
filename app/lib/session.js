@@ -155,7 +155,7 @@ class Session {
     });
     ws.on('error', (e) => {
       if (this.ws !== ws) return;
-      this.error('サーバーに接続できません: ' + e.message);
+      this.error(netErrorJa(e));
       this.reset(); this.pushStatus();
     });
     ws.on('close', () => {
@@ -307,7 +307,8 @@ class Session {
       extraAchievements: campaignRes ? campaignRes.achievements : [],
     });
     this.lastEnd = {
-      t: 'matchEnd', won: result === 'win', draw: result === 'draw', result, reason, kind: this.kind, opponent: this.opponentName, oppColors,
+      // endId: 同じ結果を再読み込みで受け取ったとき、実績の通知を2回出さないための識別子
+      t: 'matchEnd', endId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, won: result === 'win', draw: result === 'draw', result, reason, kind: this.kind, opponent: this.opponentName, oppColors,
       turns: view ? view.turn : 0, myTurns: counters.myTurns, counters, ...r,
       campaign: campaignRes,
       again: this.kind === 'ai' && this.deckId ? (this.campaignStage ? { t: 'startAI', deckId: this.deckId, stage: this.campaignStage } : { t: 'startAI', deckId: this.deckId, level: this.aiLevel }) : null,
@@ -340,6 +341,27 @@ class Session {
 }
 
 /** 画面から届いた操作の形式チェック。問題があれば日本語のメッセージ */
+const RELAY_DOWN = '中継サーバーに接続できません（設定のサーバーURLを確認するか、サーバーを起動してください）';
+/** 中継サーバーへの接続エラーを日本語にする（ECONNREFUSED などの生のメッセージは出さない） */
+function netErrorJa(e) {
+  const code = (e && e.code) || '';
+  if (['ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN', 'ENOTFOUND', 'ETIMEDOUT'].includes(code)) return RELAY_DOWN;
+  if (/Unexpected server response/.test((e && e.message) || '')) return '中継サーバーに接続できません（サーバーURLが Arcana Duel の中継サーバーではないようです。設定を確認してください）';
+  return RELAY_DOWN;
+}
+/** 中継サーバーにつながるかを軽く確かめる（接続してすぐ閉じる）。{ ok, error? } */
+function probeRelay(url, timeoutMs = 2500) {
+  return new Promise((resolve) => {
+    let ws;
+    let done = false;
+    const fin = (r) => { if (done) return; done = true; clearTimeout(timer); try { ws && ws.terminate(); } catch { /* 閉じ済み */ } resolve(r); };
+    const timer = setTimeout(() => fin({ ok: false, error: RELAY_DOWN }), timeoutMs);
+    try { ws = new WebSocket(url, { maxPayload: 64 * 1024, handshakeTimeout: timeoutMs }); } catch { return fin({ ok: false, error: 'サーバーURLが不正です。設定を確認してください' }); }
+    ws.on('open', () => fin({ ok: true }));
+    ws.on('error', (e) => fin({ ok: false, error: netErrorJa(e) }));
+  });
+}
+
 function actionError(a) {
   if (!a || typeof a !== 'object' || Array.isArray(a) || typeof a.type !== 'string' || a.type.length > 40) return '操作の形式が不正です';
   if (a.type === 'setStops') {
@@ -370,4 +392,4 @@ function endReason(tail, result, myName) {
   return myName && line.startsWith(myName + ' ') ? 'あなた' + line.slice(myName.length + 1) : line;
 }
 
-module.exports = { Session, ALL_STOPS, deckColors, endReason, actionError };
+module.exports = { Session, ALL_STOPS, deckColors, endReason, actionError, netErrorJa, probeRelay };

@@ -148,7 +148,14 @@ function renderResultModal(modal) {
     if (modal.querySelector('.m-result')) modal.classList.add('hidden');
     return;
   }
-  if (!m.toasted) { m.toasted = true; metaToastAchievements(m.achievements); }
+  // 実績の通知は1回だけ（再読み込みで同じ結果を受け取っても出さない）
+  if (!m.toasted) {
+    m.toasted = true;
+    const key = m.endId ? `toasted:${m.endId}` : null;
+    let seen = false;
+    try { seen = !!(key && sessionStorage.getItem(key)); if (key) sessionStorage.setItem(key, '1'); } catch { /* 保存できない環境では毎回出す */ }
+    if (!seen) metaToastAchievements(m.achievements);
+  }
   // 同じ結果を描き直さない（開封演出のやり直しやスクロール位置のリセットを防ぐ）
   if (modal.querySelector('.m-result') && modal._metaEnd === m && !modal.classList.contains('hidden')) return;
   modal._metaEnd = m;
@@ -158,13 +165,14 @@ function renderResultModal(modal) {
   const opp = `${m.opponent || (m.kind === 'ai' ? 'AI' : '相手')}${m.oppColors && m.oppColors.length ? `（${colorsJa(m.oppColors)}）` : ''}`;
   const rows = (m.breakdown || []).map((b) => h('div', { class: 'm-rw' }, h('span', {}, b.achievement ? '🏆 ' : '', b.label), h('b', {}, `+${b.gold} G`)));
   modal.innerHTML = '';
-  modal.append(h('div', { class: 'box m-result' },
+  // 縦向き: 上から順に並べる。横向きのスマホ（高さが低い）: 左に見出し・理由・概要、右に報酬とボタン（meta.css）
+  modal.append(h('div', { class: 'box m-result' }, h('div', { class: 'm-res-head' },
     h('div', { class: `result ${res === 'win' ? 'win' : res === 'draw' ? 'draw' : 'lose'}` }, title),
     m.reason ? h('p', { class: 'muted m-reason' }, m.reason) : null,
     h('div', { class: 'm-facts' }, h('span', {}, `全${m.turns || 0}ターン`), h('span', {}, `相手: ${opp}`),
       m.counters ? h('span', {}, `与えたダメージ ${m.counters.damage}`) : null,
-      m.streak >= 2 && res === 'win' ? h('span', { class: 'm-streak' }, `🔥 ${m.streak}連勝中`) : null),
-    h('div', { class: 'm-rewards' },
+      m.streak >= 2 && res === 'win' ? h('span', { class: 'm-streak' }, `🔥 ${m.streak}連勝中`) : null)),
+    h('div', { class: 'm-res-body' }, h('div', { class: 'm-rewards' },
       h('div', { class: 'm-rw-title' }, '報酬'),
       m.valid === false ? h('div', { class: 'm-invalid' }, m.invalidReason) : rows,
       h('div', { class: 'm-rw total' }, h('span', {}, '合計'), h('b', {}, `+${m.reward || 0} G`)),
@@ -176,7 +184,7 @@ function renderResultModal(modal) {
     m.quests && m.quests.length ? h('div', { class: 'm-rewards' }, h('div', { class: 'm-rw-title' }, 'デイリークエスト'),
       m.quests.some((q) => q.done) ? h('div', { class: 'm-gold-now' }, '達成したクエストの報酬はトップ画面で受け取れます') : null,
       m.quests.map((q) => h('div', { class: 'm-qrow' + (q.done ? ' done' : '') },
-        h('span', {}, q.desc), h('b', {}, q.done ? `達成！ ${q.reward} G` : `${q.progress}/${q.goal}（+${q.add}）`)))) : null,
+        h('span', {}, q.desc), h('b', {}, q.done ? `達成！ ${q.reward} G` : `${q.progress}/${q.goal}（+${q.add}）`)))) : null),
     h('div', { class: 'm-btns' },
       m.next ? h('button', { class: 'primary m-next', onclick: () => { close(); S.campaign = null; send(m.next); } }, `次のステージへ（${m.campaign.next}）`) : null,
       m.again ? h('button', { class: m.next ? '' : 'primary', onclick: () => { close(); send(m.again); } }, m.next ? 'もう一度' : [h('span', { class: 'm-btn-long' }, 'もう一度（同じ設定で）'), h('span', { class: 'm-btn-short' }, 'もう一度')]) : null,
@@ -250,23 +258,51 @@ function metaDeckUsage(id) {
   return ((S.profile && S.profile.decks) || []).filter((d) => d.cards && d.cards[id] > 0).map((d) => ({ name: d.name, n: d.cards[id] })).sort((a, b) => b.n - a.n);
 }
 
-/** 売却ボタンの処理。デッキで使っている枚数を下回るときは、影響するデッキを示して確認する */
+/**
+ * 売却ボタンの処理。次のときは売値を示して確認する:
+ * デッキで使っている枚数を下回る / 最後の1枚 / 余りでないレア・神話レア / 売値100G以上
+ */
 async function metaSell(c) {
   const after = c.owned - 1;
   const affected = metaDeckUsage(c.id).filter((d) => d.n > after);
+  const risk = c.sellRisk || [];
+  const lines = [];
+  if (affected.length) lines.push(`デッキで使用中です:\n${affected.map((d) => `・${d.name}（${d.n}枚使用）`).join('\n')}\n売却するとこれらのデッキは枚数が足りず対戦に使えなくなります。`);
+  if (risk.includes('last')) lines.push('これが最後の1枚です。');
+  else if (risk.includes('rare')) lines.push(`${c.rarity === 'mythic' ? '神話レア' : 'レア'}の${c.owned}枚目（余りではありません）です。`);
   let force = false;
-  if (affected.length) {
-    const names = affected.map((d) => `・${d.name}（${d.n}枚使用）`).join('\n');
-    if (!confirm(`「${c.name}」はデッキで使用中です。\n${names}\n\n売却すると所持数が${after}枚になり、これらのデッキは枚数が足りず対戦に使えなくなります。売却しますか？`)) return null;
-    force = true;
+  let confirmed = false;
+  if (lines.length || risk.length) {
+    if (!confirm(`「${c.name}」を ${c.sellPrice} G で売却します（定価 ${c.price} G）。\n\n${lines.join('\n\n')}${lines.length ? '\n\n' : ''}売却後の所持数: ${after}枚\n売却しますか？`)) return null;
+    force = affected.length > 0;
+    confirmed = true;
   }
-  let r = await api('/api/shop/sell', 'POST', { id: c.id, force });
-  // 画面の情報が古かった場合は、サーバーの返したデッキ名で確認する
-  if (!r.ok && r.needConfirm && !force) {
+  let r = await api('/api/shop/sell', 'POST', { id: c.id, force, confirmed });
+  // 画面の情報が古かった場合は、サーバーの返した理由で確認する
+  if (!r.ok && r.needConfirm) {
     if (!confirm(r.error + '\n\n売却しますか？')) return null;
-    r = await api('/api/shop/sell', 'POST', { id: c.id, force: true });
+    r = await api('/api/shop/sell', 'POST', { id: c.id, force: true, confirmed: true });
   }
   return r;
+}
+
+/** 売却した直後のトースト。「取り消す」で売った額ちょうどを払って買い戻す（10秒以内・直前の1回だけ） */
+function metaSoldToast(c, r, refresh) {
+  const ms = Math.max(1000, (r.undoMs || 10000) - 1500);
+  const box = $('#toast');
+  const d = h('div', { class: 'info m-undo-toast' }, `「${c.name}」を ${r.earned} G で売却しました`);
+  const btn = h('button', { class: 'small m-undo', onclick: async () => {
+    btn.disabled = true;
+    const u = await api('/api/shop/undoSell', 'POST', { token: r.undoToken });
+    d.remove();
+    if (!u.ok) { toast(u.error); return; }
+    toast(`売却を取り消しました（${u.paid} G を戻しました）`, 'info');
+    await refresh();
+  } }, '取り消す');
+  if (r.undoToken) d.append(btn);
+  d.style.animationDuration = `${ms}ms`;
+  box.append(d);
+  setTimeout(() => d.remove(), ms);
 }
 
 /** パック購入。コンプリート済みのセットなら確認する */

@@ -173,6 +173,12 @@ main { height: calc(100vh - var(--tb)); height: calc(100dvh - var(--tb)); overfl
 /* 盤面のカードのキーワード（飛行・接死など）: 絵を隠さないよう、左下（P/T の左）に小さく1列で並べる */
 .card .kws { position: absolute; left: 2px; bottom: calc(var(--w) * .035); display: flex; flex-flow: row wrap-reverse; align-items: flex-end; gap: 1px; z-index: 1; pointer-events: none; max-width: 64%; }
 .card .kws span { font: 700 clamp(7px, calc(var(--w) * .09), 10px)/1.2 system-ui, sans-serif; background: #151722e0; color: #ffe7a8; border: 1px solid #d9a44199; border-radius: 3px; padding: 0 2px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.card .kws i { font-style: normal; }
+.card .kws .ks { display: none; }
+.card .kws[data-short] { max-width: 70%; gap: 1px; }
+.card .kws[data-short] .kl { display: none; }
+.card .kws[data-short] .ks { display: inline; }
+.card .kws[data-short] span { padding: 0 1px; min-width: 1.25em; text-align: center; font-size: clamp(8px, calc(var(--w) * .12), 11px); }
 .clickable { cursor: pointer !important; }
 /* 使えるカード: 金色の明滅する縁取り（緑の枠のカードと見分けやすいように） */
 .can-act .card, .card.can-act { box-shadow: 0 0 0 2px #fff6d8, 0 0 0 4px #e9b949, 0 0 14px 2px #ffd36ecc; cursor: pointer; animation: canact 1.3s ease-in-out infinite alternate; }
@@ -274,13 +280,17 @@ main { height: calc(100vh - var(--tb)); height: calc(100dvh - var(--tb)); overfl
 @keyframes scin { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.7); } 15%, 80% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(.96); } }
 .lifefx { position: fixed; z-index: 95; pointer-events: none; transform: translate(-50%, -50%); font-weight: 900; font-size: 30px; text-shadow: 0 2px 6px #000, 0 0 2px #000; animation: lifeup 1.4s ease-out forwards; font-family: system-ui, sans-serif; }
 .lifefx.minus { color: #ff6a5a; } .lifefx.plus { color: #6fe29a; }
+/* 情報バーの中（ライフの右）に出して、右へ流しながら消す */
+.lifefx.inbar { transform: translate(0, -50%); animation-name: lifeside; background: #0d0e14d9; border-radius: 8px; padding: 0 6px; line-height: 1.15; }
+@keyframes lifeside { 0% { opacity: 0; transform: translate(-6px, -50%) scale(.8); } 15% { opacity: 1; transform: translate(0, -50%) scale(1.15); } 75% { opacity: 1; transform: translate(10px, -50%) scale(1); } 100% { opacity: 0; transform: translate(18px, -50%) scale(1); } }
+@media (max-width: 1000px), (max-height: 500px) { .lifefx { font-size: 22px; } }
 @keyframes lifeup { 0% { opacity: 0; transform: translate(-50%, -20%) scale(.8); } 15% { opacity: 1; transform: translate(-50%, -70%) scale(1.15); } 100% { opacity: 0; transform: translate(-50%, -170%) scale(1); } }
 .pbar.shake { animation: shake .45s; }
 @keyframes shake { 20% { transform: translateX(-6px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(2px); } }
 @media (prefers-reduced-motion: reduce) {
   .can-act .card, .card.can-act, .targetable .card, .card.targetable, .pbar.targetable { animation: none; }
   #showcase.sc-in { animation: none; }
-  .lifefx { animation: lifefade 1.4s forwards; }
+  .lifefx, .lifefx.inbar { animation: lifefade 1.4s forwards; }
   .pbar.shake { animation: none; }
   .sheet-panel, .reveal .card { animation: none; }
 }
@@ -475,7 +485,40 @@ input, select, textarea { max-width: 100%; }
   .bf-half .zone.perms.empty { flex: 70 1 0; }
   .bf-half .zone.lands.empty { flex: 30 1 0; }
 }
+/* 縦向きのスマホ・タブレット: カードが少ない側は、パーマネントと土地を横に並べて大きく出す（app.js の layoutBattlefield） */
+@media (max-width: 1000px) and (min-height: 501px) {
+  .bf-half.bf-row { flex-direction: row; justify-content: flex-start; gap: 8px; }
+  .bf-half.bf-row .zone { height: 100%; }
+  .bf-half.bf-row .zone.perms { flex: calc(var(--n, 1) + 1) 1 0; }
+  .bf-half.bf-row .zone.lands { flex: calc(var(--n, 1) * .45 + .8) 1 0; justify-content: flex-end; --hf: .82; }
+  .bf-half.bf-row .zone.lands.empty { flex: 0 0 0; padding: 0; }
+  .bf-half .zone.perms { flex: 70 1 0; }
+  .bf-half .zone.lands { flex: 30 1 0; }
+  .bf-half .zone.perms.empty { flex: 70 1 0; }
+  .bf-half .zone.lands.empty { flex: 30 1 0; }
+}
 @media (max-width: 600px) and (min-height: 501px) {
+  /* 縦向きのスマホ: 相手の行動の演出は小さく、相手の盤面のあたりに出す */
+  #showcase { top: 34%; gap: 4px; }
+  #showcase .sc-label { font-size: 12px; padding: 2px 10px; }
   .zone.perms .slot { --maxw-perm: 90px; }
   .zone.lands .slot { --maxw-land: 56px; }
 }
+/* 通信対戦: 中継サーバーの接続状態 */
+.relay-badge { display: inline-block; font-size: 12px; font-weight: 800; padding: 1px 8px; border-radius: 999px; border: 1px solid #fff3; margin-left: 4px; vertical-align: 1px; }
+.relay-badge.ok { color: #9ff0bd; border-color: #3f9a62; background: #1f3a2a; }
+.relay-badge.off { color: #ffb4a8; border-color: #b0503a; background: #3a1f24; }
+.relay-badge.checking { color: var(--muted); }
+.relay-err { color: #ffb4a8; font-size: 13px; margin: 4px 0 8px; line-height: 1.5; }
+button.relay-off { opacity: .8; }
+/* 画像のないトークン: 枠の色のグラデーションの上に大きな絵文字。名前（上）と P/T（右下）は通常のカードと同じ */
+.card.tokencard .c-art { background: radial-gradient(circle at 50% 42%, #ffffff55, #0000 62%), var(--frame, #777); position: relative; }
+.card.tokencard .c-tok-ico { font-size: calc(var(--w) * .42); line-height: 1; filter: drop-shadow(0 2px 3px #0008); font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+.card.tokencard.small .c-tok-ico { font-size: calc(var(--w) * .46); }
+.card.tokencard .inner { border: 1px dashed #0004; }
+.card.tokencard .c-tok-lb { position: absolute; left: 50%; top: 2px; transform: translateX(-50%); font: 700 clamp(6px, calc(var(--w) * .075), 10px)/1 system-ui, sans-serif; color: #fff; background: #0008; padding: 1px 4px; border-radius: 3px; pointer-events: none; white-space: nowrap; }
+/* 対象の候補（タッチ）: 1回目のタップで「この対象に決定」に変わる */
+.prompt .chips button.tchip.armed { background: #5a2d6e; border-color: #ff4fd8; color: #fff; display: inline-flex; flex-direction: column; align-items: flex-start; line-height: 1.25; box-shadow: 0 0 0 2px #ff4fd855; }
+.prompt .chips button.tchip.armed small { font-size: 11px; opacity: .85; font-weight: 500; }
+/* 横向きのスマホ: 結果などのモーダルを開いている間は、通知を上に出す（下のボタンに重ねない） */
+@media (max-height: 500px) { body[data-screen="game"] #modal:not(.hidden) ~ #toast { top: 6px; bottom: auto; } }

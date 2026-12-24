@@ -8,7 +8,7 @@ const { exec } = require('child_process');
 const { WebSocketServer } = require('ws');
 const { CardStore } = require('./lib/cardstore');
 const { Profile, intIn, BUY_MAX, PRICES, PACK_PRICE, PACK_SIZE, SELL_RATE, SELL_RATE_CORE, SELL_KEEP } = require('./lib/profile');
-const { Session } = require('./lib/session');
+const { Session, probeRelay } = require('./lib/session');
 const { DECK_RULES } = require('./lib/decks');
 const { typeLine } = require('../engine/cards');
 
@@ -30,7 +30,7 @@ function cardList() {
     id: d.id, set: d.set, name: d.name, cost: d.cost, mv: d.mv, colors: d.colors, types: d.types, subtypes: d.subtypes,
     supertypes: d.supertypes, typeLine: typeLine(d), power: d.power, toughness: d.toughness, text: d.text, flavor: d.flavor,
     rarity: d.rarity, image: `/img/${encodeURIComponent(d.id)}`, imageType: d.imageType, frameLayout: d.frameLayout, owned: col[d.id] || 0,
-    basic: d.isLand && d.supertypes.includes('Basic'), price: profile.price(d), sellPrice: profile.sellPrice(d), sellPriceExcess: profile.sellPrice(d, SELL_KEEP + 1),
+    basic: d.isLand && d.supertypes.includes('Basic'), price: profile.price(d), sellPrice: profile.sellPrice(d), sellPriceExcess: profile.sellPrice(d, SELL_KEEP + 1), sellRisk: profile.sellRisk(d),
   }));
 }
 
@@ -84,6 +84,7 @@ async function api(req, res, url) {
   if (M !== 'GET' && M !== 'HEAD' && !originOk(req)) return sendJson(res, 403, { ok: false, error: '許可されていない呼び出し元です' });
   if (p === '/api/profile' && M === 'GET') return sendJson(res, 200, { profile: profile.public(), rules: DECK_RULES, prices: PRICES, packPrice: PACK_PRICE, sellRate: SELL_RATE, sellRateCore: SELL_RATE_CORE, sellKeep: SELL_KEEP, status: session.status() });
   if (p === '/api/profile' && M === 'POST') { profile.update(await readObj(req, 64 * 1024)); return sendJson(res, 200, { ok: true, profile: profile.public() }); }
+  if (p === '/api/relay/check' && M === 'GET') return sendJson(res, 200, { url: profile.data.settings.serverUrl, ...(await probeRelay(profile.data.settings.serverUrl)) });
   if (p === '/api/cards' && M === 'GET') return sendJson(res, 200, { cards: cardList() });
   if (p === '/api/campaign' && M === 'GET') return sendJson(res, 200, require('./lib/campaign').campaignList(profile, store));
   if (p === '/api/sets' && M === 'GET') return sendJson(res, 200, { sets: store.sets.map(({ dir, ...s }) => ({ ...s, ...setInfo(s.code) })), loadErrors: store.loadErrors });
@@ -122,7 +123,13 @@ async function api(req, res, url) {
     const b = await readObj(req, 4096);
     if (!isStr(b.id) || (b.count !== undefined && !intIn(b.count, 1, 9999))) return sendJson(res, 400, { ok: false, error: 'カードIDと枚数（1以上の整数）を正しく指定してください' });
     if (b.force !== undefined && typeof b.force !== 'boolean') return sendJson(res, 400, { ok: false, error: 'force は true / false で指定してください' });
-    return sendJson(res, 200, profile.sell(b.id, b.count === undefined ? 1 : b.count, { force: b.force === true }));
+    if (b.confirmed !== undefined && typeof b.confirmed !== 'boolean') return sendJson(res, 400, { ok: false, error: 'confirmed は true / false で指定してください' });
+    return sendJson(res, 200, profile.sell(b.id, b.count === undefined ? 1 : b.count, { force: b.force === true, requireConfirm: true, confirmed: b.confirmed === true }));
+  }
+  if (p === '/api/shop/undoSell' && M === 'POST') {
+    const b = await readObj(req, 4096);
+    if (!isStr(b.token, 64)) return sendJson(res, 400, { ok: false, error: '取り消しの指定が正しくありません' });
+    return sendJson(res, 200, profile.undoSell(b.token));
   }
   return sendJson(res, 404, { error: 'not found' });
 }

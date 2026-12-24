@@ -505,6 +505,77 @@ test('ホスト確認: LAN モードでも自分のIPアドレスと localhost �
   assert(hc.ownAddresses().has('127.0.0.1'));
 });
 
+test('売却の確認: 最後の1枚・余りでないレア・100G以上は確認が必要、余りのコモンは不要', () => {
+  const p = fresh();
+  const defs = Object.values(store.defs);
+  const common = defs.find((d) => d.rarity === 'common' && d.set === 'AD2');
+  const mythic = defs.find((d) => d.rarity === 'mythic');
+  const rare = defs.find((d) => d.rarity === 'rare' && d.set === 'AD2');
+  p.data.collection[common.id] = 6;
+  assert.deepStrictEqual(p.sellRisk(common), []);
+  assert(p.sell(common.id, 1, { requireConfirm: true }).ok, '余りのコモンは確認なしで売れる');
+  p.data.collection[common.id] = 1;
+  assert.deepStrictEqual(p.sellRisk(common), ['last']);
+  p.data.collection[rare.id] = 3;
+  assert(p.sellRisk(rare).includes('rare'));
+  p.data.collection[mythic.id] = 6;
+  assert(p.sellRisk(mythic).includes('price'), '神話レアの余りは120Gなので確認');
+  p.data.collection[mythic.id] = 1;
+  const g0 = p.data.gold;
+  const r = p.sell(mythic.id, 1, { requireConfirm: true });
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.needConfirm, true);
+  assert.strictEqual(r.price, p.sellPrice(mythic));
+  assert.deepStrictEqual(r.reasons.sort(), ['last', 'rare']);
+  assert.strictEqual(p.data.gold, g0);
+  assert.strictEqual(p.data.collection[mythic.id], 1);
+  const ok = p.sell(mythic.id, 1, { requireConfirm: true, confirmed: true });
+  assert(ok.ok);
+  assert.strictEqual(p.data.collection[mythic.id], 0);
+});
+
+test('売却の取り消し: 売った額ちょうどで戻り、1回限り・最後の売却だけ・10秒以内', () => {
+  const p = fresh();
+  const defs = Object.values(store.defs);
+  const mythic = defs.find((d) => d.rarity === 'mythic');
+  const common = defs.find((d) => d.rarity === 'common' && d.set === 'AD2');
+  p.data.collection[mythic.id] = 6;
+  p.data.collection[common.id] = 6;
+  p.data.gold = 1000;
+  let t = 1e12;
+  p.now = () => new Date(t);
+  const r = p.sell(mythic.id);
+  assert(r.ok && r.undoToken);
+  assert.strictEqual(p.data.gold, 1000 + r.earned);
+  const u = p.undoSell(r.undoToken);
+  assert(u.ok, u.error);
+  assert.strictEqual(p.data.gold, 1000, '取り消すと所持金は売る前と同じ（得をしない）');
+  assert.strictEqual(p.data.collection[mythic.id], 6);
+  assert.strictEqual(p.undoSell(r.undoToken).ok, false, '同じ売却は2回取り消せない');
+  // 売る → 取り消し → 売る… を繰り返しても所持金は増えない
+  for (let i = 0; i < 20; i++) { const x = p.sell(mythic.id); assert(p.undoSell(x.undoToken).ok); }
+  assert.strictEqual(p.data.gold, 1000);
+  // 取り消せるのは直前の売却だけ
+  const a = p.sell(mythic.id);
+  const b = p.sell(common.id);
+  assert.strictEqual(p.undoSell(a.undoToken).ok, false, '前の売却の札は無効');
+  assert(p.undoSell(b.undoToken).ok);
+  // 時間切れ
+  const c = p.sell(common.id);
+  t += 10001;
+  assert.strictEqual(p.undoSell(c.undoToken).ok, false);
+  // 不正な札
+  const d = p.sell(common.id);
+  for (const bad of [undefined, null, 1, '', 'x'.repeat(24), { token: d.undoToken }]) assert.strictEqual(p.undoSell(bad).ok, false);
+  // ゴールドが足りないときは取り消さない（マイナスにしない）
+  const e = p.sell(mythic.id);
+  p.data.gold = e.earned - 1;
+  const have = p.data.collection[mythic.id];
+  assert.strictEqual(p.undoSell(e.undoToken).ok, false);
+  assert.strictEqual(p.data.gold, e.earned - 1);
+  assert.strictEqual(p.data.collection[mythic.id], have);
+});
+
 console.log(results.join('\n'));
 
 // ---- HTTP API: 入力検証と同一オリジン確認 ----
@@ -583,7 +654,7 @@ console.log(results.join('\n'));
       assert(r.needConfirm && r.error.includes(deck.name));
       assert.strictEqual((await prof()).collection[id], p.collection[id]);
       assert.strictEqual((await post('/api/shop/sell', { id, force: 'yes' })).status, 400);
-      const r2 = await (await post('/api/shop/sell', { id, force: true })).json();
+      const r2 = await (await post('/api/shop/sell', { id, force: true, confirmed: true })).json();
       assert(r2.ok && r2.warning);
       assert.strictEqual((await prof()).collection[id], p.collection[id] - 1);
     });
@@ -608,6 +679,29 @@ console.log(results.join('\n'));
         assert.strictEqual(await req(`${ip}:${lport}`, 'POST', `http://evil.example:${lport}`), 403);
         assert.strictEqual(await req(`localhost:${lport}`, 'POST', `http://localhost:${lport}`), 200);
       } finally { lan.kill(); }
+    });
+    await t('API: 高額カードの売却は confirmed が必要で、取り消すと元に戻る', async () => {
+      const mythic = cards.find((c) => c.rarity === 'mythic');
+      const b = await (await post('/api/shop/buy', { id: mythic.id, count: 1 })).json();
+      assert(b.ok, b.error);
+      const g0 = (await prof()).gold;
+      const n0 = (await prof()).collection[mythic.id];
+      const r1 = await (await post('/api/shop/sell', { id: mythic.id })).json();
+      assert.strictEqual(r1.ok, false);
+      assert.strictEqual(r1.needConfirm, true);
+      assert.strictEqual((await post('/api/shop/sell', { id: mythic.id, confirmed: 'yes' })).status, 400);
+      assert.strictEqual((await prof()).gold, g0);
+      const r2 = await (await post('/api/shop/sell', { id: mythic.id, confirmed: true, force: true })).json();
+      assert(r2.ok, r2.error);
+      assert.strictEqual(r2.earned, r1.price);
+      assert.strictEqual((await post('/api/shop/undoSell', { token: 5 })).status, 400);
+      const u = await (await post('/api/shop/undoSell', { token: r2.undoToken })).json();
+      assert(u.ok, u.error);
+      const p2 = await prof();
+      assert.strictEqual(p2.gold, g0);
+      assert.strictEqual(p2.collection[mythic.id], n0);
+      assert.strictEqual((await (await post('/api/shop/undoSell', { token: r2.undoToken })).json()).ok, false);
+      assert.strictEqual((await post('/api/shop/undoSell', { token: r2.undoToken }, { origin: 'http://evil.example' })).status, 403);
     });
     await t('API: インポートの形式不正は 400', async () => {
       assert.strictEqual((await post('/api/import', { setJson: 5 })).status, 400);
