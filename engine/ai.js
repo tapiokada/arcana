@@ -1,7 +1,8 @@
 'use strict';
 // ヒューリスティックAI。Game インスタンスを直接参照して次のアクションを返す。
 // 難易度: easy（かんたん）/ normal（ふつう）/ hard（むずかしい）
-//   easy  : 基本の判断のみ。ときどき（約30%）甘い選択をし、除去の対象も深く考えない。相手ターン中の小技は使わない
+//   easy  : 基本の判断のみ。土地・クリーチャーは素直に毎ターン出すが、戦闘でときどき（約30%）甘い選択をし、
+//           除去の対象も深く考えない。戦闘中のトリックや相手ターン中の小技は使わない
 //   normal: 戦闘の損得・先制攻撃・威迫・コンバット・トリック・除去の使いどころなどを考える
 //   hard  : normal + 攻撃／ブロック／メインで唱える呪文の順番・対象／相手の攻撃中の除去を、
 //           盤面の複製で相手の次の戦闘まで読んで決める。除去は脅威度で選ぶ
@@ -591,7 +592,17 @@ function worthCasting(game, p, x, L) {
   if ((d.abilities || []).some((a) => a.type === 'triggered' && (a.effects || []).some((e) => e.action === 'lose_game'))) {
     if (landsOf(game, p) < 5 || foodCount(game, p) > 0 || hasFoodLoss(game, p)) return false;
   }
-  if (basic) return !(d.types.includes('Instant') && effs.some((e) => e.action === 'pump' && (e.power || 0) > 0));
+  if (basic) {
+    // かんたん: 強化のインスタントは戦闘中のトリックには使わず、攻撃前のメイン1に「攻撃できる自分のクリーチャー」へ素直に使う
+    if (effs.some((e) => e.action === 'pump' && (e.power || 0) > 0) && !d.isPermanent) {
+      if (!(game.active === p && game.step === 'main1') || x.a.slots.length !== 1) return false;
+      const atk = game.eligibleAttackers(p).filter((id) => x.a.slots[0].options.includes(id));
+      if (!atk.length) return false;
+      x.targets = [atk.sort((a, b) => game.chars(game.cards[b]).power - game.chars(game.cards[a]).power)[0]];
+      return true;
+    }
+    return true;
+  }
   // 自分のライフを失う呪文は、ライフに余裕があるときだけ
   const selfLoss = effs.filter((e) => e.action === 'lose_life' && e.subject === 'you').reduce((s, e) => s + (e.amount ?? 1), 0);
   if (selfLoss && me.life <= selfLoss + 5) return false;
@@ -758,7 +769,8 @@ function decide(game, p, L) {
       const pre = preCombatActivation(game, p, acts, L);
       if (pre) return pre;
     }
-    if (!(L.blunder && rnd(game) < L.blunder * 0.5)) {
+    {
+      // かんたんも手札を抱えたまま何もしないことはしない（初心者らしく、出せるものは出す）
       const ok = casts.filter((x) => worthCasting(game, p, x, L));
       ok.sort((x, y) => (y.def.types.includes('Creature') - x.def.types.includes('Creature')) || y.def.mv - x.def.mv);
       // 除去は攻撃の前に（メイン1）
