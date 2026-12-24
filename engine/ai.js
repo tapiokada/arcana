@@ -18,6 +18,7 @@ const LEVELS = {
 // AIが優先権を受け取るステップ（相手の戦闘開始時にタップ呪文などを使う）
 const AI_STOPS = [...new Set([...DEFAULT_STOPS, 'opp_beginCombat'])];
 
+const SIM_SEEDS = [11, 29]; // 先読みで山札を切り直す回数（2通りの平均）
 const HARMFUL = new Set(['damage', 'destroy', 'exile', 'bounce', 'tap', 'lose_life', 'discard', 'mill', 'counter', 'sacrifice', 'set_pt']);
 const HARMFUL_KW = new Set(['cant_block']);
 const isHarmfulEffect = (e) => HARMFUL.has(e.action) || (e.action === 'pump' && ((e.power || 0) < 0 || (e.toughness || 0) < 0 || (e.keywords || []).some((k) => HARMFUL_KW.has(k))));
@@ -378,7 +379,7 @@ function lookaheadAttack(game, p, d, L) {
     if (seen.has(key)) continue;
     seen.add(key);
     let total = 0;
-    for (const seed of [11, 29]) {
+    for (const seed of SIM_SEEDS) {
       const g = cloneGame(game, seed);
       const r = g.act(p, { type: 'declareAttackers', attackers: set });
       if (!r.ok) { total = -Infinity; break; }
@@ -425,7 +426,7 @@ function lookaheadBlock(game, p, L) {
     seen.add(key);
     if (game.validateBlocks(p, set)) continue;
     let total = 0;
-    for (const seed of [7, 23]) {
+    for (const seed of SIM_SEEDS) {
       const g = cloneGame(game, seed);
       const r = g.act(p, { type: 'declareBlockers', blocks: set });
       if (!r.ok) { total = -Infinity; break; }
@@ -459,6 +460,7 @@ function combatTrick(game, p, casts, acts, L) {
     const ab = game.def(c).abilities[a.index];
     const effs = ab.effects || [];
     if (!effs.length || !effs.every((e) => ['pump', 'damage', 'set_pt'].includes(e.action) && e.target)) continue;
+    if (effs.every((e) => e.action === 'pump' && !e.power && !e.toughness)) continue; // 回避能力の付与はブロック後には意味がない
     if (ab.parsedCost.sacrifice) continue;
     const slot = a.slots[0];
     if (!slot || a.slots.length > 1) continue;
@@ -581,6 +583,16 @@ function hasFoodLoss(game, p) {
 // ---------- メイン ----------
 function chooseAction(game, p, level = 'normal') {
   const L = typeof level === 'object' ? level : (LEVELS[level] || LEVELS.normal);
+  try {
+    return decide(game, p, L);
+  } catch (e) {
+    // 先読みなどで想定外のエラーが出ても対戦は止めない（簡単な判断に切り替える）
+    if (!game._sim) console.error('AI error:', e && e.message);
+    try { return decide(game, p, { ...LEVELS.normal, tricks: false, lookahead: false }); } catch { return game.decision ? null : { type: 'pass' }; }
+  }
+}
+
+function decide(game, p, L) {
   if (game.winner !== null) return null;
   const d = game.decision;
   if (d) {
