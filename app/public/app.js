@@ -24,7 +24,15 @@ const S = {
 };
 const COLOR_JA = { W: '白', U: '青', B: '黒', R: '赤', G: '緑', C: '無色' };
 const TYPE_JA = { Creature: 'クリーチャー', Instant: 'インスタント', Sorcery: 'ソーサリー', Enchantment: 'エンチャント', Artifact: 'アーティファクト', Land: '土地' };
-const STEP_SHORT = [['upkeep', 'ｱｯﾌﾟｷｰﾌﾟ'], ['draw', 'ドロー'], ['main1', 'メイン1'], ['beginCombat', '戦闘開始'], ['declareAttackers', '攻撃'], ['declareBlockers', 'ブロック'], ['combatDamage', 'ダメージ'], ['endCombat', '戦闘終了'], ['main2', 'メイン2'], ['end', '終了']];
+const STEP_SHORT = [['upkeep', 'アップキープ'], ['draw', 'ドロー'], ['main1', '第1メイン'], ['beginCombat', '戦闘開始'], ['declareAttackers', '攻撃'], ['declareBlockers', 'ブロック'], ['combatDamage', '戦闘ダメージ'], ['endCombat', '戦闘終了'], ['main2', '第2メイン'], ['end', '終了']];
+// 盤面のカードに小さく出すキーワード（長いものは短くする）
+const KW_SHORT = { '可能なら攻撃する': '要攻撃', 'このターンブロックできない': 'ブロック不可', 'このターンブロックされない': 'ブロックされない' };
+const circled = (i) => (i < 20 ? String.fromCharCode(0x2460 + i) : `(${i + 1})`);
+// スマホ・タブレット向けの配置にするか（幅が狭い、または横向きで高さが低い）
+const MOBILE_MQ = matchMedia('(max-width: 1000px), (max-height: 500px)');
+const isMobile = () => MOBILE_MQ.matches;
+const NO_HOVER = matchMedia('(hover: none)');
+const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)');
 const SPEC_JA = {
   any: 'クリーチャーかプレイヤー', player: 'プレイヤー', opponent: '対戦相手', creature: 'クリーチャー',
   creature_you_control: 'あなたのクリーチャー', creature_opponent_controls: '相手のクリーチャー', permanent: 'パーマネント',
@@ -41,7 +49,7 @@ async function api(path, method = 'GET', body) {
 }
 let ws;
 function connect() {
-  ws = new WebSocket(`ws://${location.host}/ui`);
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ui`);
   ws.onmessage = (e) => onMsg(JSON.parse(e.data));
   ws.onclose = () => setTimeout(connect, 1500);
 }
@@ -57,9 +65,11 @@ function onMsg(m) {
     const old = S.view;
     S.view = m.view;
     if (old && S.screen === 'game') SFX.fromViews(old, m.view);
+    const fx = old && S.screen === 'game' ? fxFromViews(old, m.view) : null;
     if (!old || !sameDecision(old, m.view)) S.ui = {};
     else S.ui.pending = null;
     if (S.screen === 'game') renderGame();
+    if (fx) playFx(fx);
   } else if (m.t === 'error') { SFX.play('error'); toast(m.msg); }
   else if (m.t === 'matchEnd') {
     S.matchEnd = m;
@@ -103,10 +113,14 @@ function renderWho() {
 // ---------- 画面遷移 ----------
 function go(screen) {
   S.screen = screen;
+  document.body.dataset.screen = screen;
+  closeSheet();
   document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('on', s.id === 'scr-' + screen));
   ({ top: renderTop, battle: renderBattle, deck: renderDeck, shop: renderShop, settings: renderSettings, game: renderGame })[screen]();
 }
 document.addEventListener('click', (e) => {
+  // 手札のカードを選んでいる途中に、ほかの場所をクリックしたら選択を取り消す
+  if (S.screen === 'game' && S.ui && S.ui.handSel && !e.target.closest('.hand-card, .sel-actions, #zoom, #menu')) { S.ui.handSel = null; renderGame(); }
   const g = e.target.closest('[data-go]');
   if (g && S.status.mode !== 'match') go(g.dataset.go);
   if (!e.target.closest('#menu')) $('#menu').classList.add('hidden');
@@ -129,13 +143,13 @@ function cardEl(c, { w, small, cls = '', onclick, oncontextmenu, preview = true 
   const full = c.imageType === 'full' && c.image;
   // frame: 文字の入っていない枠つき画像。名前・コスト・タイプ・文章・P/T を枠の空欄に重ねて表示する
   const framed = c.imageType === 'frame' && c.image;
-  const el = h('div', { class: `card ${frameClass(c)} ${small ? 'small' : ''} ${full ? 'full' : ''} ${framed ? 'framed' : ''} ${pt ? 'has-pt' : ''} ${cls}`, style: w ? `--w:${w}px` : null, onclick, oncontextmenu });
+  const el = h('div', { class: `card ${frameClass(c)} ${small ? 'small' : ''} ${full ? 'full' : ''} ${framed ? 'framed' : ''} ${pt ? 'has-pt' : ''} ${c.image ? '' : 'noimg'} ${cls}`, style: w ? `--w:${w}px` : null, onclick, oncontextmenu });
   const inner = h('div', { class: 'inner' });
   if (full) inner.append(h('img', { class: 'c-full', src: c.image, onerror: (e) => e.target.remove() }));
   if (framed) inner.append(h('img', { class: 'c-frame', src: c.image, onerror: (e) => e.target.remove() }));
   inner.append(
     h('div', { class: 'c-head' }, h('span', { class: 'c-name' }, h('span', {}, c.name)), h('span', { class: 'c-cost', html: manaHtml(c.cost) })),
-    h('div', { class: 'c-art' }, c.image ? h('img', { src: c.image, loading: 'lazy', onerror: (e) => e.target.remove() }) : null),
+    h('div', { class: 'c-art' }, c.image ? h('img', { src: c.image, loading: 'lazy', onerror: (e) => e.target.remove() }) : h('span', { class: 'c-ph' }, c.name)),
     h('div', { class: 'c-type' }, h('span', {}, c.typeLine || '')),
     h('div', { class: 'c-text', html: manaHtml(esc(c.text)) + (c.flavor && !small ? `<div class="c-flavor" style="font-style:italic;opacity:.7;margin-top:.3em">${esc(c.flavor)}</div>` : '') }),
   );
@@ -143,7 +157,10 @@ function cardEl(c, { w, small, cls = '', onclick, oncontextmenu, preview = true 
   if (pt) el.append(h('div', { class: 'c-pt ' + ptCls }, pt));
   if (framed && c.frameLayout) applyFrameLayout(el, c.frameLayout);
   if (c.rarity) el.append(h('div', { class: 'rar ' + c.rarity }));
-  if (preview) el.addEventListener('mouseenter', () => showPreview(c));
+  if (preview) {
+    el.addEventListener('mouseenter', () => showPreview(c));
+    addLongPress(el, c);
+  }
   return el;
 }
 // 画像ごとに空欄の位置が違う枠つき画像は、set.json の frameLayout（%）で位置を上書きする
@@ -159,7 +176,123 @@ function showPreview(c) {
   if (!p) return;
   p.innerHTML = '';
   p.append(cardEl(c, { preview: false }));
-  if (c.keywordsJa && c.keywordsJa.length) p.append();
+}
+
+// ---------- 長押しで拡大表示（スマホ・タブレット） ----------
+let lastPointerType = 'mouse';
+let suppressClickUntil = 0;
+document.addEventListener('pointerdown', (e) => { lastPointerType = e.pointerType; }, true);
+// 長押しで拡大したときは、指を離したときのクリック（カードを使う等）を無効にする
+document.addEventListener('click', (e) => {
+  if (Date.now() < suppressClickUntil) { e.stopPropagation(); e.preventDefault(); suppressClickUntil = 0; }
+}, true);
+document.addEventListener('contextmenu', (e) => { if (lastPointerType !== 'mouse' && e.target.closest('.card')) e.preventDefault(); }, true);
+function addLongPress(el, c) {
+  let timer = null;
+  let sx = 0, sy = 0;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return;
+    sx = e.clientX; sy = e.clientY;
+    cancel();
+    timer = setTimeout(() => { timer = null; suppressClickUntil = Date.now() + 1500; openZoom(c); }, 450);
+  });
+  el.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancel(); });
+  el.addEventListener('pointerup', cancel);
+  el.addEventListener('pointercancel', cancel);
+  el.addEventListener('pointerleave', cancel);
+}
+function openZoom(c) {
+  const z = $('#zoom');
+  z.innerHTML = '';
+  const w = Math.round(Math.min(innerWidth * 0.86, (innerHeight * 0.8) / 1.4, 420));
+  const kws = (c.keywordsJa || []).filter(Boolean);
+  z.append(...[cardEl(c, { w, preview: false }),
+    kws.length ? h('div', { class: 'zoom-kw' }, kws.map((k) => h('span', {}, k))) : null,
+    h('div', { class: 'zoom-hint' }, 'タップで閉じる')].filter(Boolean));
+  z.classList.remove('hidden');
+  z.dataset.opened = String(Date.now());
+}
+function closeZoom() { $('#zoom').classList.add('hidden'); }
+
+// ---------- 下から出るシート（スマホのメニュー・デッキリスト） ----------
+let sheetOnClose = null;
+function openSheet(title, body, onClose, kind = '') {
+  closeSheet();
+  const sh = $('#sheet');
+  sh.innerHTML = '';
+  sh.dataset.kind = kind;
+  const panel = h('div', { class: 'sheet-panel', role: 'dialog', 'aria-label': title },
+    h('div', { class: 'sheet-head' }, h('b', {}, title), h('button', { onclick: closeSheet }, '閉じる')),
+    h('div', { class: 'sheet-body' }, body));
+  sh.append(panel);
+  sh.classList.remove('hidden');
+  sh.onclick = (e) => { if (e.target === sh) closeSheet(); };
+  sheetOnClose = onClose || null;
+  return panel.querySelector('.sheet-body');
+}
+function closeSheet() {
+  const sh = $('#sheet');
+  if (!sh || sh.classList.contains('hidden')) return;
+  sh.classList.add('hidden');
+  sh.dataset.kind = '';
+  const f = sheetOnClose;
+  sheetOnClose = null;
+  if (f) f();
+  sh.innerHTML = '';
+}
+const sheetOpen = (kind) => !$('#sheet').classList.contains('hidden') && $('#sheet').dataset.kind === kind;
+
+// ---------- 相手の行動・ライフ変化の演出 ----------
+// 古いビューと新しいビューを比べて、相手が唱えた呪文・出したパーマネントと、ライフの増減を取り出す
+function fxFromViews(a, b) {
+  const me = b.you;
+  const shows = [];
+  const oldStack = new Set(a.stack.map((s) => s.id));
+  const oldStackCards = new Set(a.stack.filter((s) => s.card).map((s) => s.card.id));
+  for (const s of b.stack) {
+    if (oldStack.has(s.id) || s.controller === me || !s.card) continue;
+    shows.push({ card: s.card, label: '相手が唱えた' });
+  }
+  const oldBf = new Set(a.battlefield.map((c) => c.id));
+  for (const c of b.battlefield) {
+    if (oldBf.has(c.id) || c.controller === me || c.token) continue;
+    if (oldStackCards.has(c.id) || shows.some((x) => x.card.id === c.id)) continue;
+    shows.push({ card: c, label: (c.types || []).includes('Land') ? '相手が土地を出した' : '相手が戦場に出した' });
+  }
+  const life = b.players.map((p, i) => p.life - a.players[i].life);
+  return { shows: shows.slice(-3), life };
+}
+const showQueue = [];
+let showBusy = false;
+function playFx(fx) {
+  fx.life.forEach((d, i) => {
+    if (!d) return;
+    const bar = document.querySelector(`.pbar[data-p="${i}"]`);
+    if (!bar) return;
+    const lifeEl = bar.querySelector('.life') || bar;
+    const r = lifeEl.getBoundingClientRect();
+    const f = h('div', { class: `lifefx ${d < 0 ? 'minus' : 'plus'}`, style: `left:${Math.round(r.left + r.width / 2)}px;top:${Math.round(r.top)}px` }, (d < 0 ? '−' : '+') + Math.abs(d));
+    document.body.append(f);
+    setTimeout(() => f.remove(), 1400);
+    if (d < 0 && !REDUCED_MOTION.matches) bar.classList.add('shake');
+  });
+  for (const s of fx.shows) showQueue.push(s);
+  nextShow();
+}
+function nextShow() {
+  if (showBusy || !showQueue.length) return;
+  const s = showQueue.shift();
+  const box = $('#showcase');
+  if (!box) return;
+  showBusy = true;
+  const w = isMobile() ? 150 : 220;
+  box.innerHTML = '';
+  box.append(h('div', { class: 'sc-label' }, s.label), cardEl(s.card, { w, preview: false }));
+  box.classList.remove('hidden', 'sc-in');
+  void box.offsetWidth;
+  box.classList.add('sc-in');
+  setTimeout(() => { box.classList.add('hidden'); box.classList.remove('sc-in'); showBusy = false; nextShow(); }, 1200);
 }
 
 // ---------- トップ画面 ----------
@@ -217,6 +350,7 @@ function renderBattle() {
 
 // ---------- デッキ作成 ----------
 function renderDeck() {
+  closeSheet();
   const el = $('#scr-deck');
   el.innerHTML = '';
   if (!S.deckEdit) {
@@ -226,16 +360,22 @@ function renderDeck() {
   const de = S.deckEdit;
   const f = S.deckFilter;
   const left = h('div');
-  const right = h('div', { class: 'panel' });
-  el.append(h('div', { class: 'deck-layout' }, left, right));
+  const right = h('div', { class: 'panel deck-panel' });
+  const layout = h('div', { class: 'deck-layout' }, left, right);
+  // スマホ: デッキリストは画面下のバーから開くシートに表示する
+  const barCount = h('b', {});
+  const bar = h('div', { class: 'deck-bar' }, barCount,
+    h('button', { onclick: () => openSheet('デッキリスト', right, () => layout.append(right), 'deck') }, 'リストを開く'),
+    h('button', { class: 'primary', onclick: () => saveDeck() }, '保存'));
+  el.append(layout, bar);
 
   // フィルタ
   const q = h('input', { placeholder: 'カード名・テキスト検索', value: f.q, oninput: (e) => { f.q = e.target.value; drawGrid(); } });
   const typeSel = h('select', { onchange: (e) => { f.type = e.target.value; drawGrid(); } }, h('option', { value: '' }, '全タイプ'), Object.entries(TYPE_JA).map(([k, v]) => h('option', { value: k, selected: f.type === k }, v)));
-  const colorBtns = ['W', 'U', 'B', 'R', 'G', 'C'].map((c) => h('button', { class: `cbtn mana ${c} ${f.colors.has(c) ? 'on' : ''}`, title: COLOR_JA[c], onclick: (e) => { f.colors.has(c) ? f.colors.delete(c) : f.colors.add(c); e.target.classList.toggle('on'); drawGrid(); } }, c === 'C' ? '◇' : ''));
+  const colorBtns = ['W', 'U', 'B', 'R', 'G', 'C'].map((c) => h('button', { class: `cbtn c-${c} ${f.colors.has(c) ? 'on' : ''}`, title: `${COLOR_JA[c]}のカードで絞り込む`, 'aria-pressed': String(f.colors.has(c)), onclick: (e) => { f.colors.has(c) ? f.colors.delete(c) : f.colors.add(c); e.currentTarget.classList.toggle('on'); e.currentTarget.setAttribute('aria-pressed', String(f.colors.has(c))); drawGrid(); } }, COLOR_JA[c]));
   const owned = h('label', {}, h('input', { type: 'checkbox', checked: f.owned, onchange: (e) => { f.owned = e.target.checked; drawGrid(); } }), ' 所持カードのみ');
   const grid = h('div', { class: 'grid' });
-  left.append(h('div', { class: 'filters' }, h('h2', { style: 'margin:0 10px 0 0' }, '② デッキ作成'), q, typeSel, colorBtns, owned, h('span', { class: 'muted', style: 'font-size:12px' }, 'クリック: 追加 / 右クリック: 削除')), grid);
+  left.append(h('div', { class: 'filters' }, h('h2', { style: 'margin:0 10px 0 0' }, '② デッキ作成'), q, typeSel, colorBtns, owned, h('span', { class: 'muted hint', style: 'font-size:12px' }, NO_HOVER.matches ? 'タップ: 追加 / −: 減らす / 長押し: 拡大' : 'クリック: 追加 / 右クリック: 削除')), grid);
 
   const inDeck = (id) => de.cards[id] || 0;
   const add = (c, n) => {
@@ -264,10 +404,14 @@ function renderDeck() {
       return true;
     }).sort((a, b) => (a.basic - b.basic) || (a.colors.join('') || 'Z').localeCompare(b.colors.join('') || 'Z') || a.mv - b.mv || a.name.localeCompare(b.name));
     for (const c of list) {
+      const n = inDeck(c.id);
       const cell = h('div', { class: `cell ${!c.owned && !c.basic ? 'unowned' : ''}` },
-        cardEl(c, { w: 150, onclick: () => add(c, 1), oncontextmenu: (e) => { e.preventDefault(); add(c, -1); } }),
-        inDeck(c.id) ? h('div', { class: 'count-badge' }, '×' + inDeck(c.id)) : null,
-        h('div', { class: 'under' }, c.basic ? '基本土地（無制限）' : `所持 ${c.owned}`));
+        cardEl(c, { w: 150, onclick: () => add(c, 1), oncontextmenu: (e) => { e.preventDefault(); if (lastPointerType === 'mouse') add(c, -1); } }),
+        n ? h('div', { class: 'count-badge' }, '×' + n) : null,
+        h('div', { class: 'under' },
+          h('button', { class: 'qty', disabled: !n, 'aria-label': `${c.name}を1枚減らす`, onclick: () => add(c, -1) }, '−'),
+          h('span', {}, c.basic ? '基本土地' : `所持 ${c.owned}`),
+          h('button', { class: 'qty', 'aria-label': `${c.name}を1枚追加`, onclick: () => add(c, 1) }, '+')));
       grid.append(cell);
     }
     if (!list.length) grid.append(h('p', { class: 'muted' }, '該当するカードがありません'));
@@ -292,6 +436,8 @@ function renderDeck() {
     entries.forEach((e) => { if (!e.c.types.includes('Land')) curve[Math.min(7, e.c.mv)] += e.n; });
     const mx = Math.max(1, ...curve);
     const errs = [];
+    barCount.textContent = `デッキ ${total}/${S.rules.minCards}`;
+    barCount.className = total >= S.rules.minCards ? 'ok' : 'ng';
     if (total < S.rules.minCards) errs.push(`${S.rules.minCards}枚以上必要です（あと${S.rules.minCards - total}枚）`);
     right.append(
       h('div', { class: 'row' }, sel),
@@ -472,16 +618,59 @@ function renderSettings() {
 
 // ---------- ゲーム画面 ----------
 const act = (action) => send({ t: 'action', action });
+const STEP_NAME = Object.fromEntries(STEP_SHORT);
+const STEP_ORDER = STEP_SHORT.map(([k]) => k);
+// 「次へ」ボタンに、押したあとどこへ進むかを書く
+function passLabel(v) {
+  const me = v.you;
+  const myTurn = v.active === me;
+  if (myTurn && v.step === 'main1') {
+    const canAttack = v.battlefield.some((c) => c.controller === me && (c.types || []).includes('Creature') && !c.tapped && !c.sick);
+    return canAttack ? '戦闘へ（攻撃を選ぶ）' : '次へ（第2メイン）';
+  }
+  if (myTurn && (v.step === 'main2' || v.step === 'end')) return 'ターン終了';
+  if (!myTurn && v.step === 'end') return '次へ（あなたのターン）';
+  const i = STEP_ORDER.indexOf(v.step === 'firstStrikeDamage' ? 'combatDamage' : v.step);
+  const next = i >= 0 && i < STEP_ORDER.length - 1 ? STEP_NAME[STEP_ORDER[i + 1]] : null;
+  return next ? `次へ（${next}）` : '次へ';
+}
+const actionLabel = (a) => (a.type === 'playLand' ? '土地を置く' : a.type === 'cast' ? (a.slots && a.slots.length ? '唱える（対象を選ぶ）' : '唱える') : a.type === 'activate' ? `能力を起動: ${a.cost}` : '使う');
+MOBILE_MQ.addEventListener('change', () => { if (S.screen === 'game') renderGame(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!$('#zoom').classList.contains('hidden')) { closeZoom(); return; }
+  if (!$('#sheet').classList.contains('hidden')) { closeSheet(); return; }
+  if (S.screen !== 'game' || !S.ui) return;
+  if (S.ui.handSel || (S.ui.pending && S.ui.pending.kind === 'action')) { S.ui = {}; renderGame(); }
+});
+
+function gameMenuBody(v) {
+  const log = h('div', { class: 'log' }, v.log.slice().reverse().map((l) => h('div', {}, l)));
+  return [h('div', { class: 'tools' }, ...gameTools(v, true)), h('h3', {}, 'ログ'), log];
+}
+function gameTools(v, inSheet) {
+  const stopAll = h('label', {}, h('input', { type: 'checkbox', checked: v.stops.length > 10, onchange: (e) => {
+    const all = []; for (const [k] of STEP_SHORT) all.push('my_' + k, 'opp_' + k);
+    act({ type: 'setStops', stops: e.target.checked ? all : ['my_main1', 'my_main2', 'my_declareBlockers', 'opp_declareAttackers', 'opp_declareBlockers', 'opp_end'] });
+  } }), ' 全ステップで停止');
+  const sfx = inSheet ? h('label', {}, h('input', { type: 'checkbox', checked: SFX.on, onchange: (e) => { SFX.on = e.target.checked; renderSfxToggle(); } }), ' 効果音') : null;
+  const end = v.winner === null
+    ? h('button', { class: 'danger', onclick: () => { if (confirm('投了しますか？')) { closeSheet(); act({ type: 'concede' }); } } }, '投了')
+    : h('button', { class: 'primary', onclick: () => { closeSheet(); $('#modal').classList.add('hidden'); S.matchEnd = null; S.view = null; send({ t: 'leaveMatch' }); go('top'); } }, 'トップへ戻る');
+  return [stopAll, sfx, end];
+}
 
 function renderGame() {
   const el = $('#scr-game');
   const v = S.view;
   el.innerHTML = '';
   if (!v) { el.append(h('div', { style: 'padding:40px' }, '対戦準備中…')); return; }
+  const mobile = isMobile();
   const me = v.you;
   const op = 1 - me;
   const ui = S.ui;
   const dec = v.decision && v.decision.kind !== 'waiting' ? v.decision : null;
+  const myHand = v.players[me].hand || [];
 
   // 現在の「対象選択」状態
   const targeting = ui.pending ? ui.pending
@@ -505,23 +694,32 @@ function renderGame() {
   const startAction = (a) => {
     $('#menu').classList.add('hidden');
     const base = a.type === 'cast' ? { type: 'cast', cardId: a.cardId } : a.type === 'activate' ? { type: 'activate', permId: a.permId, index: a.index } : a;
-    if (a.slots && a.slots.length) { S.ui = { pending: { kind: 'action', action: base, slots: a.slots, chosen: [] } }; renderGame(); } else act(base);
+    if (a.slots && a.slots.length) { S.ui = { pending: { kind: 'action', action: base, slots: a.slots, chosen: [] } }; renderGame(); } else { S.ui.handSel = null; act(base); }
   };
   const showMenu = (ev, items) => {
     const m = $('#menu');
     m.innerHTML = '';
     for (const [label, fn] of items) m.append(h('button', { onclick: (e) => { e.stopPropagation(); m.classList.add('hidden'); fn(); } }, label));
-    m.style.left = Math.min(ev.clientX, innerWidth - 200) + 'px';
-    m.style.top = Math.min(ev.clientY, innerHeight - 40 * items.length - 10) + 'px';
+    m.style.left = Math.max(4, Math.min(ev.clientX, innerWidth - 200)) + 'px';
+    m.style.top = Math.max(4, Math.min(ev.clientY, innerHeight - 44 * items.length - 10)) + 'px';
     m.classList.remove('hidden');
     ev.stopPropagation();
   };
 
   const attackers = v.combat ? v.combat.attackers : [];
   const attackerIds = new Set(attackers.map((a) => a.id));
+  const atkNum = {};
+  attackers.forEach((a, i) => { atkNum[a.id] = circled(i); });
   const blockMap = {};
   attackers.forEach((a) => a.blockers.forEach((b) => { blockMap[b] = a.id; }));
   const nameOf = (id) => (v.battlefield.find((c) => c.id === id) || {}).name || '';
+  const atkName = (id) => (atkNum[id] || '') + nameOf(id);
+
+  // 手札で選んでいるカード（1回目のクリックで選び、2回目かボタンで使う）
+  const selActs = ui.handSel && !targeting && !dec ? actionsFor(ui.handSel) : [];
+  if (ui.handSel && !selActs.length) ui.handSel = null;
+  const selCard = ui.handSel ? myHand.find((c) => c.id === ui.handSel) : null;
+  const handUsable = !targeting && !dec && v.priority === me && myHand.some((c) => actionsFor(c.id).length);
 
   // パーマネント描画
   const permEl = (c) => {
@@ -536,6 +734,7 @@ function renderGame() {
     let onclick = null;
     if (targeting) {
       if (isTarget(c.id)) { cls += ' targetable'; onclick = () => pickTarget(c.id); }
+      if (targeting.kind === 'action' && targeting.action.permId === c.id) cls += ' casting';
     } else if (dec && dec.kind === 'attackers') {
       if (dec.options.includes(c.id)) {
         ui.attackers = ui.attackers || new Set(dec.required || []);
@@ -547,7 +746,7 @@ function renderGame() {
       const myBlock = ui.blocks.find((b) => b.blocker === c.id);
       if (dec.blockers.includes(c.id)) {
         if (ui.selBlocker === c.id) cls += ' selected'; else if (!myBlock) cls += ' can-act';
-        if (myBlock) { cls += ' blocking'; label = '→ ' + nameOf(myBlock.attacker); }
+        if (myBlock) { cls += ' blocking'; label = '→ ' + atkName(myBlock.attacker); }
         onclick = () => {
           if (myBlock) ui.blocks = ui.blocks.filter((b) => b !== myBlock);
           else ui.selBlocker = ui.selBlocker === c.id ? null : c.id;
@@ -567,13 +766,17 @@ function renderGame() {
         if (items.length === 1) items[0][1](); else showMenu(ev, items);
       };
     }
-    if (!label && blockMap[c.id]) label = '→ ' + nameOf(blockMap[c.id]);
+    if (!label && blockMap[c.id]) label = '→ ' + atkName(blockMap[c.id]);
     if (!label && c.attachedTo) label = '⇢ ' + nameOf(c.attachedTo);
+    const card = cardEl(c, { small: true, cls: onclick ? 'clickable' : '' });
+    const kws = (c.keywordsJa || []).map((k) => KW_SHORT[k] || k);
+    if (kws.length) card.append(h('div', { class: 'kws' }, kws.slice(0, 3).map((k) => h('span', {}, k)), kws.length > 3 ? h('span', {}, `+${kws.length - 3}`) : null));
     return h('div', { class: cls, onclick },
-      cardEl(c, { small: true, cls: onclick ? 'clickable' : '' }),
+      card,
+      atkNum[c.id] ? h('div', { class: 'anum', title: `攻撃クリーチャー${atkNum[c.id]}` }, atkNum[c.id]) : null,
       c.damage ? h('div', { class: 'dmg' }, `-${c.damage}`) : null,
       c.counters ? h('div', { class: 'ctr' }, `${c.counters > 0 ? '+' : ''}${c.counters}/${c.counters > 0 ? '+' : ''}${c.counters}`) : null,
-      c.sick ? h('div', { class: 'sick', title: '召喚酔い' }, '💤') : null,
+      c.sick ? h('div', { class: 'sick', title: '召喚酔い（このターンは攻撃・タップ能力を使えない）' }, '💤') : null,
       c.exileAtEnd ? h('div', { class: 'ctr', style: 'background:#b0503a', title: '次の終了ステップに追放される' }, '⌛') : null,
       label ? h('div', { class: 'att' }, label) : null);
   };
@@ -588,10 +791,10 @@ function renderGame() {
   const zoneModal = (title, cards) => {
     const m = $('#modal');
     m.innerHTML = '';
-    m.append(h('div', { class: 'box' }, h('h2', {}, title), h('div', { class: 'grid' }, cards.length ? cards.map((c) => {
+    m.append(h('div', { class: 'box mbox' }, h('h2', {}, title), h('div', { class: 'mbody' }, h('div', { class: 'grid mgrid' }, cards.length ? cards.map((c) => {
       const opt = isTarget(c.id);
-      return cardEl(c, { w: 140, cls: opt ? 'targetable' : '', onclick: opt ? () => { m.classList.add('hidden'); pickTarget(c.id); } : null });
-    }) : h('p', { class: 'muted' }, 'カードがありません')), h('button', { onclick: () => m.classList.add('hidden') }, '閉じる')));
+      return cardEl(c, { cls: opt ? 'targetable' : '', onclick: opt ? () => { m.classList.add('hidden'); pickTarget(c.id); } : null });
+    }) : h('p', { class: 'muted' }, 'カードがありません'))), h('div', { class: 'mfoot row' }, h('button', { onclick: () => m.classList.add('hidden') }, '閉じる'))));
     m.classList.remove('hidden');
     m.onclick = (e) => { if (e.target === m) m.classList.add('hidden'); };
   };
@@ -600,29 +803,35 @@ function renderGame() {
     const pid = 'p' + p;
     const t = isTarget(pid);
     const pool = Object.entries(pl.pool).filter(([, n]) => n > 0).map(([c, n]) => `<span class="mana ${c}">${n}</span>`).join('');
-    return h('div', { class: `pbar ${v.active === p ? 'active-turn' : ''} ${v.priority === p ? 'has-prio' : ''} ${t ? 'targetable' : ''}`, onclick: t ? () => pickTarget(pid) : null },
-      h('span', { class: 'life' }, '♥ ' + pl.life),
-      h('span', { class: 'nm' }, pl.name + (p === me ? '（あなた）' : '')),
-      h('span', { class: 'muted' }, `手札 ${pl.handCount}`),
-      h('span', { class: 'muted' }, `ライブラリー ${pl.libraryCount}`),
-      h('span', { class: 'z', onclick: (e) => { e.stopPropagation(); zoneModal(`${pl.name} の墓地`, pl.graveyard); } }, `墓地 ${pl.graveyard.length}`),
-      pl.exile.length ? h('span', { class: 'z', onclick: (e) => { e.stopPropagation(); zoneModal(`${pl.name} の追放領域`, pl.exile); } }, `追放 ${pl.exile.length}`) : null,
-      (pl.phased || []).length ? h('span', { class: 'z', style: 'color:#ffcf6a', title: '戦場から一時的に取り除かれています（条件が終わると戻ります）', onclick: (e) => { e.stopPropagation(); zoneModal(`${pl.name} のフェイズ・アウト中のカード`, pl.phased); } }, `🐭 退避中 ${pl.phased.map((c) => c.name).join('・')}`) : null,
-      pool ? h('span', { class: 'pool', html: 'マナ: ' + pool }) : null,
+    return h('div', { class: `pbar ${v.active === p ? 'active-turn' : ''} ${v.priority === p ? 'has-prio' : ''} ${t ? 'targetable' : ''}`, 'data-p': p, onclick: t ? () => pickTarget(pid) : null },
+      h('span', { class: 'life', title: 'ライフ' }, '♥ ' + pl.life),
+      h('span', { class: 'nm' }, pl.name + (p === me && !mobile ? '（あなた）' : '')),
+      v.priority === p ? h('span', { class: 'prio', title: '優先権（いま行動できるプレイヤー）' }, mobile ? '●' : '●優先権') : null,
+      h('span', { class: 'muted cnt' }, mobile ? `手札${pl.handCount}` : `手札 ${pl.handCount}`),
+      h('span', { class: 'muted cnt', title: 'ライブラリー（山札）の残り枚数' }, mobile ? `山札${pl.libraryCount}` : `ライブラリー ${pl.libraryCount}`),
+      h('button', { class: 'z', onclick: (e) => { e.stopPropagation(); zoneModal(`${pl.name} の墓地`, pl.graveyard); } }, `墓地 ${pl.graveyard.length}`),
+      pl.exile.length ? h('button', { class: 'z', onclick: (e) => { e.stopPropagation(); zoneModal(`${pl.name} の追放領域`, pl.exile); } }, `追放 ${pl.exile.length}`) : null,
+      (pl.phased || []).length ? h('button', { class: 'z', style: 'color:#ffcf6a', title: '戦場から一時的に取り除かれています（条件が終わると戻ります）', onclick: (e) => { e.stopPropagation(); zoneModal(`${pl.name} のフェイズ・アウト中のカード`, pl.phased); } }, `🐭 退避中 ${pl.phased.map((c) => c.name).join('・')}`) : null,
+      pool ? h('span', { class: 'pool', html: (mobile ? '' : 'マナ: ') + pool }) : null,
       p === op ? h('div', { class: 'opp-hand' }, Array.from({ length: Math.min(pl.handCount, 12) }, () => h('div', { class: 'card-back' }))) : null);
   };
 
   // プロンプト & ボタン
   const prompt = h('div', { class: 'prompt' });
-  const buttons = h('div', { class: 'row' });
+  const buttons = h('div', { class: 'row btns' });
   const myTurn = v.active === me;
   if (v.winner !== null) {
     prompt.append(v.winner === 'draw' ? '引き分け' : v.winner === me ? '勝利しました！' : '敗北しました');
   } else if (targeting) {
     const i = targeting.chosen.length;
+    let src = dec && dec.name ? dec.name : '';
+    if (targeting.kind === 'action') {
+      const a = targeting.action;
+      src = a.cardId ? (myHand.find((c) => c.id === a.cardId) || {}).name || '' : nameOf(a.permId) + 'の能力';
+    }
     prompt.append(targeting.kind === 'choosePerm'
       ? h('div', {}, `👑 ${dec.name}：相手にコントロールを渡すものを1つ選んでください（マナ総量が最も大きいもの）`)
-      : h('div', {}, `🎯 対象を選んでください（${i + 1}/${targeting.slots.length}）: `, h('b', {}, curSlot.label || specJa(curSlot.spec))));
+      : h('div', {}, '🎯 ', src ? h('b', { class: 'src' }, `《${src}》`) : null, `の対象を選んでください（${i + 1}/${targeting.slots.length}）: `, h('b', {}, curSlot.label || specJa(curSlot.spec))));
     const names = (id) => (id[0] === 'p' ? v.players[+id.slice(1)].name : (v.battlefield.find((c) => c.id === id) || v.stack.map((s) => s.card).find((c) => c && c.id === id) || v.players.flatMap((p) => p.graveyard).find((c) => c.id === id) || { name: id }).name);
     prompt.append(h('div', { class: 'chips' }, curSlot.options.map((id) => h('button', { onclick: () => pickTarget(id) }, names(id))),
       curSlot.optional ? h('button', { onclick: () => pickTarget(null), style: 'border-style:dashed' }, '選ばない（0体）') : null));
@@ -654,7 +863,12 @@ function renderGame() {
       }
       case 'blockers': {
         ui.blocks = ui.blocks || [];
-        prompt.append(ui.selBlocker ? '🛡 ブロックする攻撃クリーチャーを選んでください' : '🛡 ブロックに使うクリーチャーを選んでください（もう一度クリックで解除）');
+        prompt.append(ui.selBlocker ? `🛡 《${nameOf(ui.selBlocker)}》でブロックする攻撃クリーチャー（①②…）を選んでください` : '🛡 ブロックに使うクリーチャーを選んでください（もう一度押すと解除）');
+        // ブロックされていない攻撃クリーチャーのパワーの合計（トランプル等は考えない概算）
+        const blocked = new Set(ui.blocks.map((b) => b.attacker));
+        const dmg = attackers.filter((a) => !blocked.has(a.id)).reduce((s, a) => s + Math.max(0, (v.battlefield.find((c) => c.id === a.id) || {}).power || 0), 0);
+        const life = v.players[me].life;
+        prompt.append(h('div', { class: `forecast ${life - dmg <= 0 ? 'lethal' : ''}` }, `受けるダメージ予定: ${dmg}（ライフ ${life}→${life - dmg}）`, life - dmg <= 0 ? '　⚠ このままだと敗北します' : ''));
         buttons.append(h('button', { class: 'primary', onclick: () => act({ type: 'declareBlockers', blocks: ui.blocks }) }, ui.blocks.length ? `ブロック決定（${ui.blocks.length}）` : 'ブロックしない'));
         break;
       }
@@ -662,6 +876,12 @@ function renderGame() {
     }
   } else if (v.decision && v.decision.kind === 'waiting') {
     prompt.append(h('span', { class: 'muted' }, { mulligan: '相手がマリガンを検討中…', attackers: '相手が攻撃を選んでいます…', blockers: '相手がブロックを選んでいます…', targets: '相手が対象を選んでいます…', scry: '相手が占術を行っています…', payWard: '相手が護法のコストを支払うか選んでいます…', searchLibrary: '相手がライブラリーを探しています…', choosePermanent: '相手がコントロールを渡すものを選んでいます…', discard: '相手がカードを捨てています…', bottom: '相手がカードを選んでいます…' }[v.decision.for] || '相手の選択を待っています…'));
+  } else if (selCard) {
+    prompt.append(h('div', {}, h('b', { class: 'src' }, `《${selCard.name}》`), 'をどうしますか？'),
+      h('div', { class: 'muted hint' }, mobile ? 'もう一度タップでも実行・ほかの場所をタップでやめる' : 'もう一度クリック（ダブルクリック）でも実行・Escでやめる'));
+    buttons.classList.add('sel-actions');
+    buttons.append(...selActs.map((a, i) => h('button', { class: i === 0 ? 'primary' : '', onclick: () => startAction(a) }, actionLabel(a))),
+      h('button', { onclick: () => { ui.handSel = null; renderGame(); } }, 'やめる'));
   } else if (v.priority === me) {
     if (v.stack.length) {
       const top = v.stack[v.stack.length - 1];
@@ -669,25 +889,33 @@ function renderGame() {
       buttons.append(h('button', { class: 'primary', onclick: () => act({ type: 'pass' }) }, 'パス（解決させる）'));
     } else {
       prompt.append(myTurn ? `あなたの${v.stepJa}ステップ` : `相手の${v.stepJa}ステップ — 対応できます`);
-      if (v.actions.length) prompt.append(h('span', { class: 'muted' }, '　（緑に光るカードを使えます）'));
-      const nextLabel = myTurn ? (v.step === 'main1' ? '戦闘へ' : v.step === 'main2' ? 'ターン終了' : '次へ') : '次へ';
-      buttons.append(h('button', { class: 'primary', onclick: () => act({ type: 'pass' }) }, nextLabel));
+      if (v.actions.length) prompt.append(h('span', { class: 'muted hint' }, mobile ? '　（光るカードをタップして使う）' : '　（金色に光るカードを使えます）'));
+      buttons.append(h('button', { class: 'primary', onclick: () => act({ type: 'pass' }) }, passLabel(v)));
     }
   } else {
     prompt.append(h('span', { class: 'muted' }, '相手の行動を待っています…'));
   }
 
   // 手札
-  const hand = h('div', { class: 'handzone' }, (v.players[me].hand || []).map((c) => {
+  const castingId = targeting && targeting.kind === 'action' ? targeting.action.cardId : null;
+  const hand = h('div', { class: 'handzone' }, myHand.map((c) => {
     let cls = '';
     let onclick = null;
     if (dec && (dec.kind === 'bottom' || dec.kind === 'discard')) {
       const sel = ui.sel || (ui.sel = new Set());
       cls = sel.has(c.id) ? 'selected' : 'can-act';
       onclick = () => { sel.has(c.id) ? sel.delete(c.id) : sel.size < dec.n && sel.add(c.id); renderGame(); };
+    } else if (castingId === c.id) {
+      cls = 'casting';
     } else if (!targeting && !dec) {
       const acts = actionsFor(c.id);
-      if (acts.length) { cls = 'can-act'; onclick = () => startAction(acts[0]); }
+      if (acts.length) {
+        cls = ui.handSel === c.id ? 'hand-card hand-sel' : 'hand-card can-act';
+        onclick = () => {
+          if (ui.handSel === c.id) startAction(acts[0]);
+          else { ui.handSel = c.id; renderGame(); }
+        };
+      } else if (handUsable) cls = 'dim';
     }
     return cardEl(c, { cls, onclick });
   }));
@@ -695,40 +923,43 @@ function renderGame() {
   // スタック
   const stack = h('div', { class: 'stack' }, v.stack.map((s) => {
     const t = s.card && isTarget(s.card.id);
-    return h('div', { class: 'item', title: s.targets.length ? '対象: ' + s.targets.map((x) => x.name).join('、') : '' },
+    return h('div', { class: `item ${s.controller === me ? 'mine' : 'theirs'}`, title: s.targets.length ? '対象: ' + s.targets.map((x) => x.name).join('、') : '' },
       s.card ? cardEl(s.card, { small: true, cls: t ? 'targetable' : '', onclick: t ? () => pickTarget(s.card.id) : null })
         : h('div', { class: 'ab' }, h('b', {}, s.name), ' の能力', s.targets.length ? h('div', {}, '→ ' + s.targets.map((x) => x.name).join('、')) : null));
   }));
 
-  const phases = h('div', { class: 'phases' }, h('span', { class: 'muted', style: 'background:none' }, `T${v.turn} ${myTurn ? 'あなた' : '相手'}`),
+  const phases = h('div', { class: 'phases' }, h('span', { class: 'turn' }, `T${v.turn} ${myTurn ? 'あなた' : '相手'}`),
     STEP_SHORT.map(([k, l]) => h('span', { class: v.step === k || (k === 'combatDamage' && v.step === 'firstStrikeDamage') ? 'on' : '' }, l)));
 
-  const field = h('div', { class: 'field' },
-    pbar(op), bfHalf(op),
-    h('div', { class: 'center' }, h('div', {}, phases, h('div', { style: 'height:4px' }), stack), prompt, buttons),
-    bfHalf(me), pbar(me), hand);
+  const center = h('div', { class: 'center' }, h('div', { class: 'c-info' }, phases, v.stack.length ? stack : null), mobile ? null : prompt, mobile ? null : buttons);
+  const fmain = h('div', { class: 'fmain' }, pbar(op), bfHalf(op), center, bfHalf(me), pbar(me), hand);
+  let actbar = null;
+  if (mobile) {
+    const menuBtn = h('button', { class: 'menu-btn', title: 'メニュー（ログ・投了）', 'aria-label': 'メニュー（ログ・投了）',
+      onclick: () => openSheet('メニュー', gameMenuBody(S.view), null, 'game') }, '☰');
+    actbar = h('div', { class: 'actbar' }, prompt, h('div', { class: 'act-row' }, buttons, menuBtn));
+  }
+  const field = h('div', { class: 'field' }, fmain, actbar);
 
   const log = h('div', { class: 'log' }, v.log.slice().reverse().map((l) => h('div', {}, l)));
-  const stopAll = h('label', {}, h('input', { type: 'checkbox', checked: v.stops.length > 10, onchange: (e) => {
-    const all = []; for (const [k] of STEP_SHORT) all.push('my_' + k, 'opp_' + k);
-    act({ type: 'setStops', stops: e.target.checked ? all : ['my_main1', 'my_main2', 'my_declareBlockers', 'opp_declareAttackers', 'opp_declareBlockers', 'opp_end'] });
-  } }), ' 全ステップで停止');
-  const side = h('div', { class: 'side' }, h('div', { class: 'preview' }, h('div', { class: 'muted', style: 'align-self:center' }, 'カードにマウスを乗せると拡大表示'))
-    , log, h('div', { class: 'tools' }, stopAll,
-      v.winner === null ? h('button', { class: 'danger', onclick: () => confirm('投了しますか？') && act({ type: 'concede' }) }, '投了')
-        : h('button', { class: 'primary', onclick: () => { $('#modal').classList.add('hidden'); S.matchEnd = null; S.view = null; send({ t: 'leaveMatch' }); go('top'); } }, 'トップへ戻る')));
+  const pv = h('div', { class: 'preview' });
+  if (selCard) pv.append(cardEl(selCard, { preview: false }));
+  else pv.append(h('div', { class: 'muted', style: 'align-self:center' }, 'カードにマウスを乗せると拡大表示'));
+  const side = mobile ? null : h('div', { class: 'side' }, pv, log, h('div', { class: 'tools' }, ...gameTools(v, false)));
   el.append(h('div', { class: 'board' }, field, side));
+  if (sheetOpen('game')) { const b = $('#sheet .sheet-body'); if (b) b.replaceChildren(...gameMenuBody(v).filter(Boolean)); }
 
   // マリガンのモーダル / 結果
   const modal = $('#modal');
+  const pickWord = NO_HOVER.matches ? 'タップ' : 'クリック';
   if (dec && dec.kind === 'searchLibrary') {
     // ライブラリー探索: 1枚選んで決定（並びはマナ総量順で、ライブラリーの順番は分からない）
     modal.innerHTML = '';
     const sel = ui.searchSel;
-    modal.append(h('div', { class: 'box', style: 'text-align:center;width:min(1100px,92vw)' },
+    modal.append(h('div', { class: 'box mbox', style: 'width:min(1100px,94vw)' },
       h('h2', {}, `${dec.name}：ライブラリーを探す`),
-      h('p', { class: 'muted' }, `ライブラリーのカード ${dec.cards.length}枚（同じカードはまとめて表示、土地以外が先）。1枚クリックして選び、「決定」を押してください。`),
-      h('div', { class: 'grid', style: 'justify-content:center;max-height:58vh;overflow:auto' }, (() => {
+      h('p', { class: 'muted' }, `ライブラリーのカード ${dec.cards.length}枚（同じカードはまとめて表示、土地以外が先）。1枚${pickWord}して選び、「決定」を押してください。`),
+      h('div', { class: 'mbody' }, h('div', { class: 'grid mgrid', style: 'justify-content:center' }, (() => {
         // 同名カード（同じ defId）は1枚にまとめて枚数を表示
         const groups = [];
         for (const c of dec.cards) {
@@ -739,10 +970,10 @@ function renderGame() {
         const isLand = (c) => (c.types || []).includes('Land');
         groups.sort((a, b) => isLand(a.card) - isLand(b.card));
         return groups.map((g) => h('div', { class: 'cell' },
-          cardEl(g.card, { w: 130, cls: g.ids.includes(sel) ? 'selected' : 'can-act', onclick: () => { ui.searchSel = g.ids[0]; renderGame(); } }),
+          cardEl(g.card, { cls: g.ids.includes(sel) ? 'selected' : 'can-act', onclick: () => { ui.searchSel = g.ids[0]; renderGame(); } }),
           h('div', { class: g.ids.length > 1 ? 'count-badge' : 'count-badge zero' }, '×' + g.ids.length)));
-      })()),
-      h('div', { class: 'row', style: 'justify-content:center;margin-top:10px' },
+      })())),
+      h('div', { class: 'row mfoot' },
         h('button', { class: 'primary', disabled: !sel, onclick: () => { modal.classList.add('hidden'); act({ type: 'searchLibrary', id: sel }); } }, sel ? `「${(dec.cards.find((c) => c.id === sel) || {}).name}」に決定` : '決定'),
         dec.optional ? h('button', { onclick: () => { modal.classList.add('hidden'); act({ type: 'searchLibrary', id: null }); } }, '見つからなかったことにする') : null)));
     modal.classList.remove('hidden');
@@ -751,24 +982,24 @@ function renderGame() {
     // 占術: クリックで「上に残す」「一番下へ」を切り替える
     ui.scryBottom = ui.scryBottom || new Set();
     modal.innerHTML = '';
-    modal.append(h('div', { class: 'box', style: 'text-align:center' },
+    modal.append(h('div', { class: 'box mbox' },
       h('h2', {}, `占術${dec.n}`),
-      h('p', { class: 'muted' }, 'ライブラリーの上から見たカードです（左が一番上）。クリックで「一番下へ」と「上に残す」を切り替えます。'),
-      h('div', { class: 'grid', style: 'justify-content:center' }, dec.cards.map((c) => {
+      h('p', { class: 'muted' }, `ライブラリーの上から見たカードです（左が一番上）。${pickWord}で「一番下へ」と「上に残す」を切り替えます。`),
+      h('div', { class: 'mbody' }, h('div', { class: 'grid mgrid', style: 'justify-content:center' }, dec.cards.map((c) => {
         const down = ui.scryBottom.has(c.id);
         return h('div', { class: 'cell', style: down ? 'opacity:.55' : '' },
-          cardEl(c, { w: 150, cls: down ? '' : 'can-act', onclick: () => { down ? ui.scryBottom.delete(c.id) : ui.scryBottom.add(c.id); renderGame(); } }),
+          cardEl(c, { cls: down ? '' : 'can-act', onclick: () => { down ? ui.scryBottom.delete(c.id) : ui.scryBottom.add(c.id); renderGame(); } }),
           h('div', { class: 'under', style: `font-weight:700;color:${down ? '#ff9c9c' : 'var(--ok)'}` }, down ? '↓ 一番下へ' : '↑ 上に残す'));
-      })),
-      h('button', { class: 'primary', onclick: () => { modal.classList.add('hidden'); act({ type: 'scry', bottom: [...ui.scryBottom] }); } }, '決定')));
+      }))),
+      h('div', { class: 'row mfoot' }, h('button', { class: 'primary', onclick: () => { modal.classList.add('hidden'); act({ type: 'scry', bottom: [...ui.scryBottom] }); } }, '決定'))));
     modal.classList.remove('hidden');
     modal.onclick = null;
   } else if (dec && dec.kind === 'mulligan') {
     modal.innerHTML = '';
     const mul = v.players[me].mulligans;
-    modal.append(h('div', { class: 'box', style: 'text-align:center' }, h('h2', {}, mul ? `マリガン ${mul}回目（キープ後 ${mul}枚をライブラリーの下へ）` : '初期手札'),
-      h('div', { class: 'grid', style: 'justify-content:center' }, v.players[me].hand.map((c) => cardEl(c, { w: 130 }))),
-      h('div', { class: 'row', style: 'justify-content:center' }, h('button', { class: 'primary', onclick: () => { modal.classList.add('hidden'); act({ type: 'mulligan', keep: true }); } }, 'キープ'),
+    modal.append(h('div', { class: 'box mbox' }, h('h2', {}, mul ? `マリガン ${mul}回目（キープ後 ${mul}枚をライブラリーの下へ）` : '初期手札'),
+      h('div', { class: 'mbody' }, h('div', { class: 'mrow' }, v.players[me].hand.map((c) => cardEl(c)))),
+      h('div', { class: 'row mfoot' }, h('button', { class: 'primary', onclick: () => { modal.classList.add('hidden'); act({ type: 'mulligan', keep: true }); } }, 'キープ'),
         h('button', { onclick: () => { modal.classList.add('hidden'); act({ type: 'mulligan', keep: false }); } }, 'マリガン'))));
     modal.classList.remove('hidden');
     modal.onclick = null;
@@ -847,6 +1078,7 @@ if (document.fonts) { document.fonts.ready.then(() => fitCards()); document.font
   await Promise.all([loadProfile(), loadCards()]);
   renderWho();
   renderSfxToggle();
+  $('#zoom').onclick = () => { if (Date.now() - Number($('#zoom').dataset.opened || 0) > 250) closeZoom(); };
   connect();
   go(S.status.mode === 'match' ? 'game' : 'top');
 })();
