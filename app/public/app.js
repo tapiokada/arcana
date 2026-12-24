@@ -83,10 +83,19 @@ function sameDecision(a, b) {
   const kb = b.decision && b.decision.kind;
   return ka && ka === kb && ['attackers', 'blockers', 'bottom', 'discard', 'mulligan', 'scry', 'searchLibrary'].includes(ka);
 }
+// 同じ文のトーストが表示中なら増やさず、そのトーストの表示時間を延ばす
 function toast(msg, cls = '') {
-  const d = h('div', { class: cls }, msg);
-  $('#toast').append(d);
-  setTimeout(() => d.remove(), 4000);
+  const box = $('#toast');
+  const text = String(msg);
+  let d = [...box.children].find((x) => x.textContent === text);
+  if (d) {
+    clearTimeout(d._timer);
+    d.style.animation = 'none'; void d.offsetWidth; d.style.animation = '';
+  } else {
+    d = h('div', { class: cls }, text);
+    box.append(d);
+  }
+  d._timer = setTimeout(() => d.remove(), 4000);
 }
 
 async function loadProfile() {
@@ -113,6 +122,17 @@ function renderWho() {
 }
 
 // ---------- 画面遷移 ----------
+// 終わった試合（結果を閉じて盤面を見ている状態も含む）
+const matchFinished = () => !!(S.matchEnd || S.status.ended || (S.view && S.view.winner !== null));
+// 終わった試合を片付けて、ほかの画面へ移る
+function leaveFinishedMatch(to = 'top') {
+  closeSheet();
+  $('#modal').classList.add('hidden');
+  S.matchEnd = null; S.view = null;
+  send({ t: 'leaveMatch' });
+  S.status = { ...S.status, mode: 'idle', ended: false };
+  go(to);
+}
 function go(screen) {
   S.screen = screen;
   document.body.dataset.screen = screen;
@@ -124,6 +144,7 @@ document.addEventListener('click', (e) => {
   // 手札のカードを選んでいる途中に、ほかの場所をクリックしたら選択を取り消す
   if (S.screen === 'game' && S.ui && S.ui.handSel && !e.target.closest('.hand-card, .sel-actions, #zoom, #menu')) { S.ui.handSel = null; renderGame(); }
   const g = e.target.closest('[data-go]');
+  if (g && S.status.mode === 'match' && matchFinished()) { leaveFinishedMatch(g.dataset.go); return; }
   if (g && S.status.mode !== 'match') go(g.dataset.go);
   if (!e.target.closest('#menu')) $('#menu').classList.add('hidden');
 });
@@ -260,7 +281,9 @@ function fxFromViews(a, b) {
   for (const c of b.battlefield) {
     if (oldBf.has(c.id) || c.controller === me || c.token) continue;
     if (oldStackCards.has(c.id) || shows.some((x) => x.card.id === c.id)) continue;
-    shows.push({ card: c, label: (c.types || []).includes('Land') ? '相手が土地を出した' : '相手が戦場に出した' });
+    // 土地は毎ターン出るので大きく見せない（ログと盤面で分かる）
+    if ((c.types || []).includes('Land')) continue;
+    shows.push({ card: c, label: '相手が戦場に出した' });
   }
   const life = b.players.map((p, i) => p.life - a.players[i].life);
   return { shows: shows.slice(-3), life };
@@ -268,8 +291,10 @@ function fxFromViews(a, b) {
 const showQueue = [];
 let showBusy = false;
 function playFx(fx) {
+  // 試合が終わった後やモーダル（結果・マリガンなど）を表示中は、ライフの増減を飛ばさない（ボタンに重なるため）
+  const quiet = S.matchEnd || (S.view && S.view.winner !== null) || !$('#modal').classList.contains('hidden');
   fx.life.forEach((d, i) => {
-    if (!d) return;
+    if (!d || quiet) return;
     const bar = document.querySelector(`.pbar[data-p="${i}"]`);
     if (!bar) return;
     const lifeEl = bar.querySelector('.life') || bar;
@@ -279,7 +304,7 @@ function playFx(fx) {
     setTimeout(() => f.remove(), 1400);
     if (d < 0 && !REDUCED_MOTION.matches) bar.classList.add('shake');
   });
-  for (const s of fx.shows) showQueue.push(s);
+  if (!quiet) for (const s of fx.shows) showQueue.push(s);
   nextShow();
 }
 function nextShow() {
@@ -288,7 +313,8 @@ function nextShow() {
   const box = $('#showcase');
   if (!box) return;
   showBusy = true;
-  const w = isMobile() ? 150 : 220;
+  // 横向きのスマホでは盤面を隠さないよう、右上に小さく出す
+  const w = matchMedia('(max-height: 500px)').matches ? 72 : isMobile() ? 150 : 220;
   box.innerHTML = '';
   box.append(h('div', { class: 'sc-label' }, s.label), cardEl(s.card, { w, preview: false }));
   box.classList.remove('hidden', 'sc-in');
@@ -699,7 +725,7 @@ function gameTools(v, inSheet) {
   const sfx = inSheet ? h('label', {}, h('input', { type: 'checkbox', checked: SFX.on, onchange: (e) => { SFX.on = e.target.checked; renderSfxToggle(); } }), ' 効果音') : null;
   const end = v.winner === null
     ? h('button', { class: 'danger', onclick: () => { if (confirm('投了しますか？')) { closeSheet(); act({ type: 'concede' }); } } }, '投了')
-    : h('button', { class: 'primary', onclick: () => { closeSheet(); $('#modal').classList.add('hidden'); S.matchEnd = null; S.view = null; send({ t: 'leaveMatch' }); go('top'); } }, 'トップへ戻る');
+    : h('button', { class: 'primary', onclick: () => leaveFinishedMatch('top') }, 'トップへ戻る');
   return [stopAll, sfx, end];
 }
 
@@ -756,6 +782,12 @@ function renderGame() {
   const blockMap = {};
   attackers.forEach((a) => a.blockers.forEach((b) => { blockMap[b] = a.id; }));
   const nameOf = (id) => (v.battlefield.find((c) => c.id === id) || {}).name || '';
+  // ブロックの適正（エンジンが decision.legal / illegal / minBlockers で教えてくれる）
+  const bdec = dec && dec.kind === 'blockers' ? dec : null;
+  const legalFor = (b) => (bdec && bdec.legal ? bdec.legal[b] || [] : bdec ? bdec.attackers : []);
+  const illegalWhy = (b, a) => (bdec && bdec.legal && !(bdec.legal[b] || []).includes(a) ? (bdec.illegal && bdec.illegal[b] && bdec.illegal[b][a]) || 'このクリーチャーではブロックできません' : null);
+  const blockReason = (b) => { const m = bdec && bdec.illegal && bdec.illegal[b]; const r = m ? [...new Set(Object.values(m))] : []; return r.length === 1 ? r[0] : ''; };
+  const minNeed = (a) => (bdec && bdec.minBlockers && bdec.minBlockers[a]) || 1;
   const atkName = (id) => (atkNum[id] || '') + nameOf(id);
 
   // 手札で選んでいるカード（1回目のクリックで選び、2回目かボタンで使う）
@@ -768,7 +800,7 @@ function renderGame() {
   const permEl = (c) => {
     const mine = c.controller === me;
     const acts = mine ? actionsFor(c.id) : [];
-    const canMana = mine && (c.manaColors || c.manaColorsArtifact) && !c.tapped && v.priority === me && !dec;
+    const canMana = mine && (c.manaColors || c.manaColorsArtifact) && !c.tapped && v.priority === me && !v.decision;
     let cls = 'slot';
     if (c.tapped) cls += ' tapped';
     if (attackerIds.has(c.id)) cls += ' attacking';
@@ -788,16 +820,29 @@ function renderGame() {
       ui.blocks = ui.blocks || [];
       const myBlock = ui.blocks.find((b) => b.blocker === c.id);
       if (dec.blockers.includes(c.id)) {
-        if (ui.selBlocker === c.id) cls += ' selected'; else if (!myBlock) cls += ' can-act';
+        const canAny = legalFor(c.id).length > 0;
+        if (ui.selBlocker === c.id) cls += ' selected'; else if (!myBlock && canAny) cls += ' can-act';
         if (myBlock) { cls += ' blocking'; label = '→ ' + atkName(myBlock.attacker); }
         onclick = () => {
           if (myBlock) ui.blocks = ui.blocks.filter((b) => b !== myBlock);
+          else if (!canAny && ui.selBlocker !== c.id) { toast(`《${c.name}》がブロックできる攻撃クリーチャーはいません` + (blockReason(c.id) ? `（${blockReason(c.id)}）` : '')); return; }
           else ui.selBlocker = ui.selBlocker === c.id ? null : c.id;
           renderGame();
         };
       } else if (dec.attackers.includes(c.id) && ui.selBlocker) {
-        cls += ' targetable';
-        onclick = () => { ui.blocks.push({ blocker: ui.selBlocker, attacker: c.id }); ui.selBlocker = null; renderGame(); };
+        const why = illegalWhy(ui.selBlocker, c.id);
+        if (why) {
+          cls += ' block-illegal';
+          label = '✕ ブロック不可';
+          onclick = () => toast(why);
+        } else {
+          cls += ' targetable';
+          onclick = () => { ui.blocks.push({ blocker: ui.selBlocker, attacker: c.id }); ui.selBlocker = null; renderGame(); };
+        }
+      }
+      if (!label && minNeed(c.id) > 1 && attackerIds.has(c.id)) {
+        const n = ui.blocks.filter((b) => b.attacker === c.id).length;
+        if (n === 1) { label = `威迫: あと${minNeed(c.id) - 1}体必要`; cls += ' menace-warn'; }
       }
     } else if (acts.length || canMana) {
       cls += ' can-act';
@@ -827,9 +872,9 @@ function renderGame() {
     const mine = v.battlefield.filter((c) => c.controller === p);
     const lands = mine.filter((c) => c.types.includes('Land'));
     const perms = mine.filter((c) => !c.types.includes('Land'));
-    return h('div', { class: `bf-half ${p === op ? 'opp' : 'me'}` },
-      h('div', { class: 'zone perms' }, perms.map(permEl)),
-      h('div', { class: 'zone lands' }, lands.map(permEl)));
+    // --n: 欄の枚数（カードの大きさと欄の横幅の配分に使う。style.css 参照）
+    const zone = (kind, list) => h('div', { class: `zone ${kind} ${list.length ? '' : 'empty'}`, style: `--n:${Math.max(1, list.length)}` }, list.map(permEl));
+    return h('div', { class: `bf-half ${p === op ? 'opp' : 'me'}` }, zone('perms', perms), zone('lands', lands));
   };
   const zoneModal = (title, cards) => {
     const m = $('#modal');
@@ -841,15 +886,17 @@ function renderGame() {
     m.classList.remove('hidden');
     m.onclick = (e) => { if (e.target === m) m.classList.add('hidden'); };
   };
+  // 優先権の表示は、選択（ブロック指定など）待ちがなく、本当にそのプレイヤーが行動できるときだけ
+  const hasPrio = (p) => v.priority === p && !v.decision && v.winner === null;
   const pbar = (p) => {
     const pl = v.players[p];
     const pid = 'p' + p;
     const t = isTarget(pid);
     const pool = Object.entries(pl.pool).filter(([, n]) => n > 0).map(([c, n]) => `<span class="mana ${c}">${n}</span>`).join('');
-    return h('div', { class: `pbar ${v.active === p ? 'active-turn' : ''} ${v.priority === p ? 'has-prio' : ''} ${t ? 'targetable' : ''}`, 'data-p': p, onclick: t ? () => pickTarget(pid) : null },
+    return h('div', { class: `pbar ${v.active === p ? 'active-turn' : ''} ${hasPrio(p) ? 'has-prio' : ''} ${t ? 'targetable' : ''}`, 'data-p': p, onclick: t ? () => pickTarget(pid) : null },
       h('span', { class: 'life', title: 'ライフ' }, '♥ ' + pl.life),
       h('span', { class: 'nm' }, pl.name + (p === me && !mobile ? '（あなた）' : '')),
-      v.priority === p ? h('span', { class: 'prio', title: '優先権（いま行動できるプレイヤー）' }, mobile ? '●' : '●優先権') : null,
+      hasPrio(p) ? h('span', { class: 'prio', title: '優先権（いま行動できるプレイヤー）' }, mobile ? '●' : '●優先権') : null,
       h('span', { class: 'muted cnt' }, mobile ? `手札${pl.handCount}` : `手札 ${pl.handCount}`),
       h('span', { class: 'muted cnt', title: 'ライブラリー（山札）の残り枚数' }, mobile ? `山札${pl.libraryCount}` : `ライブラリー ${pl.libraryCount}`),
       h('button', { class: 'z', onclick: (e) => { e.stopPropagation(); zoneModal(`${pl.name} の墓地`, pl.graveyard); } }, `墓地 ${pl.graveyard.length}`),
@@ -865,6 +912,8 @@ function renderGame() {
   const myTurn = v.active === me;
   if (v.winner !== null) {
     prompt.append(v.winner === 'draw' ? '引き分け' : v.winner === me ? '勝利しました！' : '敗北しました');
+    if (S.matchEnd) buttons.append(h('button', { class: 'primary', onclick: () => { S.matchEnd.dismissed = false; renderGame(); } }, '結果に戻る'));
+    buttons.append(h('button', { class: S.matchEnd ? '' : 'primary', onclick: () => leaveFinishedMatch('top') }, 'トップへ'));
   } else if (targeting) {
     const i = targeting.chosen.length;
     let src = dec && dec.name ? dec.name : '';
@@ -907,12 +956,31 @@ function renderGame() {
       case 'blockers': {
         ui.blocks = ui.blocks || [];
         prompt.append(ui.selBlocker ? `🛡 《${nameOf(ui.selBlocker)}》でブロックする攻撃クリーチャー（①②…）を選んでください` : '🛡 ブロックに使うクリーチャーを選んでください（もう一度押すと解除）');
-        // ブロックされていない攻撃クリーチャーのパワーの合計（トランプル等は考えない概算）
-        const blocked = new Set(ui.blocks.map((b) => b.attacker));
-        const dmg = attackers.filter((a) => !blocked.has(a.id)).reduce((s, a) => s + Math.max(0, (v.battlefield.find((c) => c.id === a.id) || {}).power || 0), 0);
+        // 正しくブロックされた攻撃クリーチャーだけを「止めた」と数える。トランプルは超過分が通る
+        const ok = ui.blocks.filter((b) => !illegalWhy(b.blocker, b.attacker));
+        const card = (id) => v.battlefield.find((c) => c.id === id) || {};
+        const hasKw = (c, k) => (c.keywords || []).includes(k);
+        const menaceShort = attackers.filter((a) => { const n = ok.filter((b) => b.attacker === a.id).length; return n > 0 && n < minNeed(a.id); });
+        const dmg = attackers.reduce((sum, a) => {
+          const A = card(a.id);
+          const pw = Math.max(0, A.power || 0);
+          const hits = hasKw(A, 'double_strike') ? 2 : 1;
+          const bl = menaceShort.includes(a) ? [] : ok.filter((b) => b.attacker === a.id).map((b) => card(b.blocker));
+          if (!bl.length) return sum + pw * hits;
+          if (!hasKw(A, 'trample')) return sum;
+          const need = bl.reduce((t, B) => t + (hasKw(A, 'deathtouch') ? 1 : Math.max(0, (B.toughness || 0) - (B.damage || 0))), 0);
+          const excess = Math.max(0, pw - need);
+          return sum + excess + (hits === 2 && excess > 0 ? pw : 0);
+        }, 0);
         const life = v.players[me].life;
         prompt.append(h('div', { class: `forecast ${life - dmg <= 0 ? 'lethal' : ''}` }, `受けるダメージ予定: ${dmg}（ライフ ${life}→${life - dmg}）`, life - dmg <= 0 ? '　⚠ このままだと敗北します' : ''));
-        buttons.append(h('button', { class: 'primary', onclick: () => act({ type: 'declareBlockers', blocks: ui.blocks }) }, ui.blocks.length ? `ブロック決定（${ui.blocks.length}）` : 'ブロックしない'));
+        if (menaceShort.length) prompt.append(h('div', { class: 'forecast lethal' }, `⚠ ${menaceShort.map((a) => atkName(a.id)).join('・')} は威迫を持つので、2体以上でブロックするかブロックをやめてください`));
+        buttons.append(h('button', { class: 'primary', onclick: () => {
+          const bad = ui.blocks.map((b) => illegalWhy(b.blocker, b.attacker)).find(Boolean);
+          if (bad) { toast(bad); return; }
+          if (menaceShort.length) { toast(`${menaceShort.map((a) => nameOf(a.id)).join('・')} は威迫を持つので、2体以上のクリーチャーでブロックする必要があります`); return; }
+          act({ type: 'declareBlockers', blocks: ui.blocks });
+        } }, ui.blocks.length ? `ブロック決定（${ui.blocks.length}）` : 'ブロックしない'));
         break;
       }
       default: break;

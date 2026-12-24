@@ -750,13 +750,20 @@ class Game {
       used.add(b.blocker);
       const at = this.combat.attackers.find((x) => x.id === b.attacker);
       if (!at) return '不正な攻撃クリーチャー';
-      const A = this.cards[b.attacker];
-      const B = this.cards[b.blocker];
-      if (this.kw(A, 'flying') && !this.kw(B, 'flying') && !this.kw(B, 'reach')) return `${this.name(b.attacker)} は飛行を持っています`;
-      if (this.kw(A, 'unblockable')) return `${this.name(b.attacker)} はこのターンブロックされません`;
+      const why = this.blockRestriction(b.blocker, b.attacker);
+      if (why) return why;
       count[b.attacker] = (count[b.attacker] || 0) + 1;
     }
     for (const [id, n] of Object.entries(count)) if (n === 1 && this.kw(this.cards[id], 'menace')) return `${this.name(id)} は威迫を持つので2体以上でブロックする必要があります`;
+    return null;
+  }
+
+  // blocker が attacker をブロックできない理由（できるなら null）。validateBlocks と view() の両方で使う
+  blockRestriction(blockerId, attackerId) {
+    const A = this.cards[attackerId];
+    const B = this.cards[blockerId];
+    if (this.kw(A, 'flying') && !this.kw(B, 'flying') && !this.kw(B, 'reach')) return `${this.name(attackerId)} は飛行を持っています（飛行か到達を持たないクリーチャーではブロックできません）`;
+    if (this.kw(A, 'unblockable')) return `${this.name(attackerId)} はブロックされません`;
     return null;
   }
 
@@ -1404,6 +1411,20 @@ class Game {
         if (dec.kind === 'blockers') {
           decision.blockers = this.eligibleBlockers(p);
           decision.attackers = this.combat.attackers.map((a) => a.id);
+          // ブロック・クリーチャーごとに、ブロックできる攻撃クリーチャーと、できない理由
+          decision.legal = {};
+          decision.illegal = {};
+          for (const b of decision.blockers) {
+            decision.legal[b] = [];
+            decision.illegal[b] = {};
+            for (const a of decision.attackers) {
+              const why = this.blockRestriction(b, a);
+              if (why) decision.illegal[b][a] = why; else decision.legal[b].push(a);
+            }
+          }
+          // 威迫: 2体以上でブロックしないといけない攻撃クリーチャー
+          decision.minBlockers = {};
+          for (const a of decision.attackers) if (this.kw(this.cards[a], 'menace')) decision.minBlockers[a] = 2;
         }
       } else decision = { kind: 'waiting', for: dec.kind };
     }
