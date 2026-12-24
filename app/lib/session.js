@@ -56,7 +56,6 @@ class Session {
   handle(m) {
     switch (m.t) {
       case 'startAI': return this.startAI(m.deckId);
-      case 'ackEnd': if (this.lastEnd && this.mode === 'match') this.leave(); return;
       case 'online': return this.startOnline(m.mode, m.deckId, m.code);
       case 'cancel': case 'leaveMatch': this.leave(); return;
       case 'action': return this.localAction(m.action);
@@ -251,7 +250,7 @@ class Session {
       const result = view.winner === 'draw' ? 'draw' : view.winner === view.you ? 'win' : 'loss';
       const tail = view.log.slice(-6);
       const conceded = tail.some((l) => l.includes('が投了しました'));
-      this.finishMatch(result, endReason(tail, result), conceded, view);
+      this.finishMatch(result, endReason(tail, result, view.players[view.you].name), conceded, view);
     }
   }
 
@@ -276,6 +275,8 @@ class Session {
   }
 
   opponentGone(msg) {
+    // 決着後に相手が退出しただけなら、結果画面をそのまま残す
+    if (this.rewarded && this.lastEnd) return;
     if (this.mode === 'match' && !this.rewarded) {
       this.finishMatch('win', msg, true);
     } else this.error(msg);
@@ -302,10 +303,11 @@ function deckColors(list, defs) {
 }
 
 /** ログの末尾から決着の理由を作る */
-function endReason(tail, result) {
+function endReason(tail, result, myName) {
   const line = tail.slice().reverse().find((l) => /投了|ライフが0以下|空のライブラリー|敗北|引き分け/.test(l) && !/の勝利！$/.test(l));
   if (!line) return result === 'draw' ? '引き分け' : '';
-  return line;
+  // 自分の名前は「あなた」に置き換える（例: あなたはライフが0以下になった）
+  return myName && line.startsWith(myName + ' ') ? 'あなた' + line.slice(myName.length + 1) : line;
 }
 
 module.exports = { Session, ALL_STOPS, deckColors, endReason };

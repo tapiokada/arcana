@@ -116,7 +116,7 @@ class Profile {
   }
 
   public() {
-    return { ...this.data, daily: this.getDaily(), collectionSummary: this.collectionSummary(), achievementList: this.achievementList(), decks: this.data.decks.map((d) => ({ ...d, errors: this.deckErrors(d), count: Object.values(d.cards).reduce((a, b) => a + b, 0) })) };
+    return { ...this.data, shopRules: { sellRate: SELL_RATE, sellRateCore: SELL_RATE_CORE, sellKeep: SELL_KEEP }, daily: this.getDaily(), collectionSummary: this.collectionSummary(), achievementList: this.achievementList(), decks: this.data.decks.map((d) => ({ ...d, errors: this.deckErrors(d), count: Object.values(d.cards).reduce((a, b) => a + b, 0) })) };
   }
 
   update({ name, settings }) {

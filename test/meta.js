@@ -6,7 +6,7 @@ const path = require('path');
 const { CardStore } = require('../app/lib/cardstore');
 const { Profile, PACK_PRICE } = require('../app/lib/profile');
 const { Session } = require('../app/lib/session');
-const { MatchTracker } = require('../app/lib/tracker');
+const { MatchTracker, newLogLines } = require('../app/lib/tracker');
 const { Game } = require('../engine/game');
 const { chooseAction } = require('../engine/ai');
 const { buildAIDeck } = require('../app/lib/decks');
@@ -214,6 +214,8 @@ test('集計フック: AI同士の対戦でカウンターが正しく増え、�
     }
     assert(prev);
     assert.strictEqual(tv.counters().lands, c.lands, 'ゲスト集計の土地数');
+    assert.strictEqual(tv.counters().spells, c.spells, 'ゲスト集計の呪文数');
+    assert(Math.abs(tv.counters().creatureDamage - c.creatureDamage) <= 2, 'ゲスト集計のクリーチャー・ダメージ');
   }
 });
 
@@ -244,6 +246,13 @@ test('セッション: 開始直後の投了は報酬0、結果に「もう一�
   s.leave();
   assert.strictEqual(s.mode, 'idle');
   assert.strictEqual(p.data.history.length, 2);
+});
+
+test('ログ差分（末尾60行の窓）から新しい行だけを取り出す', () => {
+  assert.deepStrictEqual(newLogLines(['a', 'b'], ['a', 'b', 'c']), ['c']);
+  assert.deepStrictEqual(newLogLines(['a', 'b', 'c'], ['b', 'c', 'd', 'e']), ['d', 'e']);
+  assert.deepStrictEqual(newLogLines([], ['x']), ['x']);
+  assert.deepStrictEqual(newLogLines(['a'], ['a']), []);
 });
 
 console.log(results.join('\n'));

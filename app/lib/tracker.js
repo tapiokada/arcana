@@ -4,6 +4,15 @@
 // - 持たない場合（ゲスト）は、届いた画面情報（view）の差分から数える
 const { emptyCounters } = require('./meta');
 
+/** 直前の画面のログ（末尾60行）から増えた行だけを返す */
+function newLogLines(prev, cur) {
+  for (let s = 0; s <= prev.length; s++) {
+    const rest = prev.slice(s);
+    if (rest.length <= cur.length && rest.every((l, i) => l === cur[i])) return cur.slice(rest.length);
+  }
+  return cur;
+}
+
 class MatchTracker {
   constructor(me = 0) {
     this.me = me;
@@ -80,14 +89,23 @@ class MatchTracker {
     const pm = prev.players[me], nm = v.players[me];
     // landsPlayed はそのターンのアクティブ・プレイヤーだけ 0 に戻る
     this.c.lands += v.turn !== prev.turn && v.active === me ? nm.landsPlayed : Math.max(0, nm.landsPlayed - pm.landsPlayed);
-    const old = new Set(prev.stack.map((s) => s.id));
-    for (const s of v.stack) if (!old.has(s.id) && s.kind === 'spell' && s.controller === me && s.card) this.addCast(s.card);
+    const fresh = newLogLines(prev.log, v.log);
+    // 呪文はすぐ解決されてスタックに残らないことがあるので、ログの「〜は○○を唱えた」から数える
+    const head = `${nm.name} は `;
+    const known = [...v.stack.map((x) => x.card).filter(Boolean), ...v.battlefield, ...nm.graveyard, ...nm.exile];
+    for (const l of fresh) {
+      if (!l.startsWith(head)) continue;
+      const mt = /^(.+) を唱えた/.exec(l.slice(head.length));
+      if (!mt) continue;
+      const card = known.find((c) => c.name === mt[1]);
+      if (card) this.addCast(card); else this.c.spells++;
+    }
     const op = 1 - me;
     const lost = prev.players[op].life - v.players[op].life;
-    if (lost > 0) this.addDamage(v.turn, lost, ['combatDamage', 'firstStrikeDamage', 'endCombat'].includes(v.step));
+    if (lost > 0) this.addDamage(v.turn, lost, fresh.some((l) => l.startsWith('戦闘ダメージ:')));
   }
 
   counters() { return { ...this.c, colors: [...this.colors] }; }
 }
 
-module.exports = { MatchTracker };
+module.exports = { MatchTracker, newLogLines };
