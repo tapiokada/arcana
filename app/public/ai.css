@@ -1,0 +1,31 @@
+/* AI対戦パネル（難易度選択・キャンペーン） */
+.ai-panel h3:first-child { margin-top: 0; }
+.ai-levels { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 6px; }
+.ai-level { flex: 1 1 0; min-width: 84px; min-height: 44px; font-weight: 700; white-space: nowrap; padding: 8px 6px; }
+.ai-level.on { border-color: var(--accent); background: #3a3320; color: #ffe7a8; box-shadow: 0 0 0 1px var(--accent) inset; }
+.ai-note { font-size: 13px; min-height: 2.6em; margin: 4px 0 10px; }
+.ai-camp-title { margin-top: 22px; }
+.ai-camp-progress { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.ai-camp-progress .bar { flex: 1; height: 6px; border-radius: 3px; background: #0006; overflow: hidden; }
+.ai-camp-progress .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), #ffd98a); }
+.ai-stages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 460px; overflow-y: auto; }
+.ai-stage { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--panel2); }
+.ai-stage.cleared { border-color: #4fbf7f88; }
+.ai-stage.locked { opacity: .55; }
+.ai-stage-head { display: flex; align-items: center; gap: 8px; }
+.ai-stage-head .no { width: 1.8em; height: 1.8em; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #0006; font-weight: 800; font-size: 13px; flex: none; }
+.ai-stage.cleared .no { background: var(--ok); color: #fff; }
+.ai-stage-head .nm { font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-stage-head .cols { flex: none; }
+.ai-stage .lv, .ai-panel .lv { font-size: 11px; padding: 2px 7px; border-radius: 9px; flex: none; }
+.lv-easy.lv, .ai-level.lv-easy.on { background: #23402c; color: #b9f0c8; }
+.lv-normal.lv { background: #3a3320; color: #ffe7a8; }
+.lv-hard.lv, .ai-level.lv-hard.on { background: #4a2222; color: #ffc2b8; }
+.ai-stage-flavor { font-size: 13px; margin: 4px 0 4px 2.4em; font-style: italic; }
+.ai-stage-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-left: 2.4em; flex-wrap: wrap; }
+.ai-stage-foot .rw { font-size: 12px; color: var(--muted); }
+.ai-stage-foot button { min-height: 36px; padding: 6px 14px; }
+@media (max-width: 640px) {
+  .ai-stages { max-height: none; }
+  .ai-stage-flavor, .ai-stage-foot { margin-left: 0; }
+}
