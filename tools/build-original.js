@@ -86,8 +86,8 @@ const cards = [
     text: 'クリーチャー1体を対象とする。それと、それと同じ名前を持つ他のすべてのクリーチャーを追放する。',
     flavor: '「気に入らない奴がいない世界は、本当に幸せなのか。」' },
   { id: 'ORG-011', name: '悪魔のパスポート', cost: '{2}{B}{B}', types: ['Artifact'], supertypes: ['Legendary'], rarity: 'rare',
-    abilities: [{ type: 'triggered', trigger: 'cast_spell', filter: 'first_each_turn', effects: [{ action: 'lose_life', amount: 2, subject: 'you' }, { action: 'draw', amount: 1 }] }],
-    text: 'あなたが各ターンの最初の呪文を唱えるたび、あなたは2点のライフを失い、カード1枚を引く。',
+    abilities: [{ type: 'triggered', trigger: 'cast_spell', filter: 'first_each_turn', effects: [{ action: 'lose_life', amount: 1, subject: 'you' }, { action: 'draw', amount: 1 }] }],
+    text: 'あなたが各ターンの最初の呪文を唱えるたび、あなたは1点のライフを失い、カード1枚を引く。',
     flavor: '「許されることと、正しいことは違う。」' },
 
   // ===== 赤：暴力・衝動・破壊 =====
@@ -121,7 +121,7 @@ const cards = [
       { type: 'triggered', trigger: 'etb', effects: [{ action: 'token', token: FOOD }] },
       { type: 'triggered', trigger: 'upkeep', effects: [
         { action: 'token', token: FOOD, amount: { countYouControl: { subtype: 'Food' } } },
-        { action: 'lose_game', subject: 'you', condition: { youControl: { subtype: 'Food', min: 20 } }, message: '食物が20個を超えた。バイバ○ンの効果でゲームに敗北した' }] }],
+        { action: 'lose_game', subject: 'you', condition: { youControl: { subtype: 'Food', min: 20 } }, message: '食物が20個以上になった。バイバ○ンの効果でゲームに敗北した' }] }],
     text: 'これが戦場に出たとき、食物・トークン1つを生成する。（それは「{2}, {T}, これを生け贄に捧げる：あなたは3点のライフを得る。」を持つアーティファクトである。）\nあなたのアップキープの開始時に、あなたがコントロールしている食物1つにつき、食物・トークン1つを生成する。その後、あなたが20個以上の食物をコントロールしている場合、あなたはこのゲームに敗北する。',
     flavor: '「食べきれなかったことが、すべての始まりだった。」' },
 

@@ -125,7 +125,7 @@ function renderResultModal(modal) {
   const res = m.result || (m.draw ? 'draw' : m.won ? 'win' : 'loss');
   const title = { win: 'VICTORY', loss: 'DEFEAT', draw: 'DRAW' }[res];
   const close = () => { modal.classList.add('hidden'); S.matchEnd = null; S.view = null; };
-  const opp = `${m.kind === 'ai' ? 'AI' : m.opponent || '相手'}${m.oppColors && m.oppColors.length ? `（${colorsJa(m.oppColors)}）` : ''}`;
+  const opp = `${m.opponent || (m.kind === 'ai' ? 'AI' : '相手')}${m.oppColors && m.oppColors.length ? `（${colorsJa(m.oppColors)}）` : ''}`;
   const rows = (m.breakdown || []).map((b) => h('div', { class: 'm-rw' }, h('span', {}, b.achievement ? '🏆 ' : '', b.label), h('b', {}, `+${b.gold} G`)));
   modal.innerHTML = '';
   modal.append(h('div', { class: 'box m-result' },
@@ -139,6 +139,9 @@ function renderResultModal(modal) {
       m.valid === false ? h('div', { class: 'm-invalid' }, m.invalidReason) : rows,
       h('div', { class: 'm-rw total' }, h('span', {}, '合計'), h('b', {}, `+${m.reward || 0} G`)),
       h('div', { class: 'm-gold-now' }, `所持 ${(m.gold || 0).toLocaleString()} G`)),
+    m.campaign ? h('div', { class: 'm-rewards m-campaign' }, h('div', { class: 'm-rw-title' }, `キャンペーン「${m.campaign.name}」${m.campaign.firstClear ? '初クリア！' : 'クリア'}`),
+      m.campaign.firstClear ? h('div', { class: 'm-rw' }, h('span', {}, '初回クリア報酬'), h('b', {}, m.campaign.text || '')) : h('div', { class: 'm-gold-now' }, '初回クリア報酬は受け取り済みです'),
+      m.campaign.next ? h('div', { class: 'm-gold-now' }, `次の相手「${m.campaign.next}」に挑戦できます`) : null) : null,
     m.quests && m.quests.length ? h('div', { class: 'm-rewards' }, h('div', { class: 'm-rw-title' }, 'デイリークエスト'),
       m.quests.some((q) => q.done) ? h('div', { class: 'm-gold-now' }, '達成したクエストの報酬はトップ画面で受け取れます') : null,
       m.quests.map((q) => h('div', { class: 'm-qrow' + (q.done ? ' done' : '') },

@@ -334,20 +334,51 @@ function renderBattle() {
   const deckId = () => sel.value;
   const busy = st.mode !== 'idle';
   const code = h('input', { placeholder: 'ルームコード', size: 10, style: 'text-transform:uppercase' });
+  const aiPanel = h('div', { class: 'panel ai-panel' });
   el.append(
     h('h2', {}, '① 対戦'),
     h('div', { class: 'row', style: 'margin-bottom:16px' }, '使用デッキ: ', sel, h('button', { 'data-go': 'deck' }, 'デッキ編集')),
     h('div', { class: 'battle-grid' },
+      aiPanel,
       h('div', { class: 'panel' }, h('h3', {}, '通信対戦'),
         h('p', { class: 'muted' }, `サーバー: ${S.profile.settings.serverUrl}`),
         h('div', { class: 'row' }, h('button', { class: 'primary', disabled: busy, onclick: () => send({ t: 'online', mode: 'queue', deckId: deckId() }) }, 'ランダムマッチ')),
         h('h3', {}, '友人と対戦（ルーム）'),
         h('div', { class: 'row' }, h('button', { disabled: busy, onclick: () => send({ t: 'online', mode: 'create', deckId: deckId() }) }, 'ルームを作成')),
-        h('div', { class: 'row', style: 'margin-top:8px' }, code, h('button', { disabled: busy, onclick: () => send({ t: 'online', mode: 'join', code: code.value.trim(), deckId: deckId() }) }, 'ルームに参加'))),
-      h('div', { class: 'panel' }, h('h3', {}, 'AI対戦'),
-        h('p', { class: 'muted' }, 'コンピューターと対戦します。AIは同梱・インポート済みの全カードから2色デッキを自動構築します。'),
-        h('button', { class: 'primary', disabled: busy, onclick: () => send({ t: 'startAI', deckId: deckId() }) }, 'AIと対戦する'))),
+        h('div', { class: 'row', style: 'margin-top:8px' }, code, h('button', { disabled: busy, onclick: () => send({ t: 'online', mode: 'join', code: code.value.trim(), deckId: deckId() }) }, 'ルームに参加')))),
   );
+  // ---- AI対戦: 難易度を選んでフリー対戦 / キャンペーン ----
+  function drawAI() {
+    aiPanel.innerHTML = '';
+    const levels = (S.campaign && S.campaign.levels) || [{ key: 'easy', name: 'かんたん' }, { key: 'normal', name: 'ふつう' }, { key: 'hard', name: 'むずかしい' }];
+    const LV_NOTE = { easy: 'スターターのカードだけを使う、やさしいAI。ルールを覚えたい人に。', normal: '戦闘の損得やコンバット・トリックを考えるAI。', hard: '攻撃とブロックを1手先まで読み、危険なカードから除去するAI。' };
+    const cur = localStorage.getItem('aiLevel') || 'normal';
+    aiPanel.append(h('h3', {}, 'AI対戦（フリー）'),
+      h('div', { class: 'ai-levels', role: 'radiogroup', 'aria-label': '難易度' }, levels.map((l) => h('button', {
+        class: `ai-level lv-${l.key} ${cur === l.key ? 'on' : ''}`, role: 'radio', 'aria-checked': cur === l.key ? 'true' : 'false',
+        onclick: () => { localStorage.setItem('aiLevel', l.key); drawAI(); },
+      }, l.name))),
+      h('p', { class: 'muted ai-note' }, LV_NOTE[cur] || ''),
+      h('button', { class: 'primary', disabled: busy, onclick: () => send({ t: 'startAI', deckId: deckId(), level: cur }) }, '対戦開始'));
+    const camp = S.campaign;
+    aiPanel.append(h('h3', { class: 'ai-camp-title' }, 'キャンペーン'),
+      h('p', { class: 'muted' }, '個性的な相手と順番に対戦します。初めて勝つと報酬がもらえます。'));
+    if (!camp) { aiPanel.append(h('p', { class: 'muted' }, '読み込み中…')); return; }
+    const done = camp.stages.filter((x) => x.cleared).length;
+    aiPanel.append(h('div', { class: 'ai-camp-progress' }, `進行度 ${done} / ${camp.stages.length}`, h('span', { class: 'bar' }, h('i', { style: `width:${(done / camp.stages.length) * 100}%` }))));
+    aiPanel.append(h('ol', { class: 'ai-stages' }, camp.stages.map((x) => h('li', { class: `ai-stage ${x.cleared ? 'cleared' : x.unlocked ? 'open' : 'locked'}` },
+      h('div', { class: 'ai-stage-head' },
+        h('span', { class: 'no' }, x.cleared ? '✓' : x.unlocked ? x.no : '🔒'),
+        h('span', { class: 'nm' }, x.unlocked ? x.name : '？？？'),
+        h('span', { class: 'cols' }, x.colors.map((c) => h('span', { class: `mana ${c}`, title: COLOR_JA[c] }))),
+        h('span', { class: `lv lv-${x.level}` }, x.levelName)),
+      x.unlocked ? h('div', { class: 'ai-stage-flavor' }, x.flavor) : h('div', { class: 'ai-stage-flavor muted' }, '前のステージに勝つと挑戦できます'),
+      h('div', { class: 'ai-stage-foot' },
+        h('span', { class: 'rw' }, x.cleared ? `報酬（受け取り済み）: ${x.reward}` : `初回クリア報酬: ${x.reward}`),
+        x.unlocked ? h('button', { class: x.cleared ? '' : 'primary', disabled: busy, onclick: () => send({ t: 'startAI', deckId: deckId(), stage: x.id }) }, x.cleared ? '再挑戦' : '挑戦する') : null)))));
+  }
+  drawAI();
+  api('/api/campaign').then((c) => { if (c && c.stages) { S.campaign = c; if (S.screen === 'battle') drawAI(); } }).catch(() => {});
   if (st.mode === 'searching') {
     el.append(h('div', { class: 'status-box' }, st.code ? h('div', {}, 'ルームコード: ', h('span', { class: 'code' }, st.code)) : null,
       h('div', {}, st.text || '接続中…'), h('button', { style: 'margin-top:10px', onclick: () => send({ t: 'cancel' }) }, 'キャンセル')));

@@ -2,9 +2,10 @@
 // 対戦セッション管理（AI対戦 / オンライン対戦のホスト・ゲスト）
 const WebSocket = require('ws');
 const { Game, STEPS } = require('../../engine/game');
-const { chooseAction } = require('../../engine/ai');
+const { chooseAction, LEVELS, AI_STOPS } = require('../../engine/ai');
 const { normalizeDef, validateSet, FORMAT } = require('../../engine/cards');
-const { expandDeck, buildAIDeck, validateDeck } = require('./decks');
+const { expandDeck, buildAIDeckInfo, validateDeck } = require('./decks');
+const campaign = require('./campaign');
 const { PROTOCOL } = require('../../server/relay');
 const { MatchTracker } = require('./tracker');
 
@@ -24,6 +25,8 @@ class Session {
     this.ws = null;
     this.mode = 'idle'; // idle | searching | match
     this.kind = null; // ai | online
+    this.aiLevel = null; // easy | normal | hard
+    this.campaignStage = null;
     this.role = null; // host | guest
     this.game = null;
     this.lastView = null;
@@ -55,7 +58,7 @@ class Session {
 
   handle(m) {
     switch (m.t) {
-      case 'startAI': return this.startAI(m.deckId);
+      case 'startAI': return this.startAI(m.deckId, { level: m.level, stage: m.stage });
       case 'online': return this.startOnline(m.mode, m.deckId, m.code);
       case 'cancel': case 'leaveMatch': this.leave(); return;
       case 'action': return this.localAction(m.action);
@@ -74,19 +77,27 @@ class Session {
   stopsSetting() { return this.profile.data.settings.stopAll ? ALL_STOPS : undefined; }
 
   // ---------- AI対戦 ----------
-  startAI(deckId) {
+  // opts.level: 'easy' | 'normal' | 'hard'（フリー対戦）/ opts.stage: キャンペーンのステージID
+  startAI(deckId, opts = {}) {
     if (this.mode !== 'idle') this.leave();
     const d = this.myDeck(deckId);
     if (d.error) return this.error(d.error);
     const defs = this.store.defs;
-    const aiDeck = buildAIDeck(Object.values(defs).filter((x) => x.set), Date.now());
+    const defList = Object.values(defs).filter((x) => x.set);
+    const stage = opts.stage ? campaign.getStage(opts.stage) : null;
+    if (opts.stage && (!stage || !campaign.isUnlocked(this.profile, opts.stage))) return this.error('このステージはまだ挑戦できません');
+    const level = stage ? stage.level : (LEVELS[opts.level] && ['easy', 'normal', 'hard'].includes(opts.level) ? opts.level : 'normal');
+    const aiDeck = stage ? campaign.stageDeck(stage, defList, Date.now()) : buildAIDeckInfo(defList, Date.now(), { level });
     this.kind = 'ai';
     this.mode = 'match';
-    this.opponentName = 'AI';
+    this.aiLevel = level;
+    this.campaignStage = stage ? stage.id : null;
+    const aiName = stage ? stage.name : `AI（${LEVELS[level].name}）`;
+    this.opponentName = aiName;
     this.deckId = deckId;
     this.deckName = d.deck.name;
-    this.oppColors = deckColors(aiDeck, defs);
-    this.game = new Game({ defs, players: [{ name: this.profile.data.name, deck: d.list, stops: this.stopsSetting() }, { name: 'AI', deck: aiDeck }], seed: Date.now() });
+    this.oppColors = deckColors(aiDeck.list, defs);
+    this.game = new Game({ defs, players: [{ name: this.profile.data.name, deck: d.list, stops: this.stopsSetting() }, { name: aiName, deck: aiDeck.list, stops: AI_STOPS }], seed: Date.now() });
     this.tracker = new MatchTracker(0);
     this.tracker.attach(this.game);
     this.pushStatus();
@@ -231,7 +242,7 @@ class Session {
     clearTimeout(this.aiTimer);
     const g = this.game;
     if (!g || g.winner !== null) return;
-    const a = chooseAction(g, 1);
+    const a = chooseAction(g, 1, this.aiLevel || 'normal');
     if (!a) return;
     const delay = a.type === 'pass' ? 30 : 700;
     this.aiTimer = setTimeout(() => {
@@ -261,6 +272,7 @@ class Session {
     const tr = this.tracker || new MatchTracker(0);
     const counters = tr.counters();
     const oppColors = this.oppColors || [...tr.oppColors];
+    const campaignRes = this.kind === 'ai' && result === 'win' && this.campaignStage ? campaign.grantClear(this.profile, this.store, this.campaignStage) : null;
     const r = this.profile.recordMatch({
       kind: this.kind, result, conceded, opponent: this.opponentName, oppColors, deckName: this.deckName,
       turns: view ? view.turn : 0, counters,
@@ -268,7 +280,8 @@ class Session {
     this.lastEnd = {
       t: 'matchEnd', won: result === 'win', draw: result === 'draw', result, reason, kind: this.kind, opponent: this.opponentName, oppColors,
       turns: view ? view.turn : 0, myTurns: counters.myTurns, counters, ...r,
-      again: this.kind === 'ai' && this.deckId ? { t: 'startAI', deckId: this.deckId } : null,
+      campaign: campaignRes,
+      again: this.kind === 'ai' && this.deckId ? (this.campaignStage ? { t: 'startAI', deckId: this.deckId, stage: this.campaignStage } : { t: 'startAI', deckId: this.deckId, level: this.aiLevel }) : null,
     };
     this.broadcast(this.lastEnd);
     this.pushStatus();

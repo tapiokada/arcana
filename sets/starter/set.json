@@ -92,7 +92,7 @@
       "id": "AD-005",
       "image": "images/AD-005.jpg",
       "name": "聖なる懲罰",
-      "cost": "{1}{W}",
+      "cost": "{2}{W}",
       "types": [
         "Instant"
       ],

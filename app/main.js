@@ -57,6 +57,7 @@ async function api(req, res, url) {
   if (p === '/api/profile' && M === 'GET') return sendJson(res, 200, { profile: profile.public(), rules: DECK_RULES, prices: PRICES, packPrice: PACK_PRICE, sellRate: SELL_RATE, sellRateCore: SELL_RATE_CORE, sellKeep: SELL_KEEP, status: session.status() });
   if (p === '/api/profile' && M === 'POST') { profile.update(await readBody(req)); return sendJson(res, 200, { ok: true, profile: profile.public() }); }
   if (p === '/api/cards' && M === 'GET') return sendJson(res, 200, { cards: cardList() });
+  if (p === '/api/campaign' && M === 'GET') return sendJson(res, 200, require('./lib/campaign').campaignList(profile, store));
   if (p === '/api/sets' && M === 'GET') return sendJson(res, 200, { sets: store.sets.map(({ dir, ...s }) => ({ ...s, packable: Object.values(store.defs).filter((d) => d.set === s.code && d.rarity !== 'basic' && d.rarity !== 'token').length >= PACK_SIZE })), loadErrors: store.loadErrors });
   if (p === '/api/import' && M === 'POST') {
     const b = await readBody(req);

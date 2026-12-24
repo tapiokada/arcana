@@ -14,6 +14,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   console.log('[1c] 経済・報酬・デイリー・移行の単体テスト');
   console.log(execFileSync('node', [path.join(__dirname, 'meta.js')]).toString().trimEnd());
+  console.log('[1d] AIの難易度・AIデッキ・キャンペーン');
+  console.log(execFileSync('node', [path.join(__dirname, 'ai.js')]).toString().trimEnd());
 
   console.log('[2] インポート検証');
   const { validateSet } = require('../engine/cards');

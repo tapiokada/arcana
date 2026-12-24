@@ -231,7 +231,7 @@ test('セッション: 開始直後の投了は報酬0、結果に「もう一�
   assert.strictEqual(end.result, 'loss');
   assert.strictEqual(end.reward, 0);
   assert(end.invalidReason);
-  assert.deepStrictEqual(end.again, { t: 'startAI', deckId: p.data.decks[0].id });
+  assert.deepStrictEqual(end.again, { t: 'startAI', deckId: p.data.decks[0].id, level: 'normal' });
   assert(/投了/.test(end.reason));
   assert.strictEqual(p.data.gold, g0);
   assert.strictEqual(s.status().ended, true);
