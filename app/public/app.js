@@ -56,12 +56,14 @@ function onMsg(m) {
   } else if (m.t === 'view') {
     const old = S.view;
     S.view = m.view;
+    if (old && S.screen === 'game') SFX.fromViews(old, m.view);
     if (!old || !sameDecision(old, m.view)) S.ui = {};
     else S.ui.pending = null;
     if (S.screen === 'game') renderGame();
-  } else if (m.t === 'error') toast(m.msg);
+  } else if (m.t === 'error') { SFX.play('error'); toast(m.msg); }
   else if (m.t === 'matchEnd') {
     S.matchEnd = m;
+    SFX.play(m.draw ? 'turn' : m.won ? 'win' : 'lose');
     loadProfile().then(renderWho);
     if (S.screen === 'game') renderGame();
   }
@@ -85,6 +87,13 @@ async function loadProfile() {
 async function loadCards() {
   const [c, s] = await Promise.all([api('/api/cards'), api('/api/sets')]);
   S.cards = c.cards; S.cardMap = Object.fromEntries(c.cards.map((x) => [x.id, x])); S.sets = s.sets; S.loadErrors = s.loadErrors;
+}
+function renderSfxToggle() {
+  const b = $('#sfx-toggle');
+  if (!b) return;
+  b.textContent = SFX.on ? '🔊' : '🔇';
+  b.setAttribute('aria-label', SFX.on ? '効果音をオフにする' : '効果音をオンにする');
+  b.onclick = () => { SFX.on = !SFX.on; renderSfxToggle(); if (SFX.on) SFX.play('click'); };
 }
 function renderWho() {
   const p = S.profile;
@@ -358,7 +367,8 @@ function renderShop() {
         h('div', { style: 'flex:1' }, h('b', {}, s.name), h('div', { class: 'muted' }, `${s.cardCount}種類 / 1パック8枚（コモン5・アンコモン2・レア以上1）`), s.description ? h('div', { class: 'muted', style: 'font-size:12px' }, s.description) : null),
         h('button', { class: 'primary', onclick: async () => {
           const r = await api('/api/shop/pack', 'POST', { set: s.code });
-          if (!r.ok) return toast(r.error);
+          if (!r.ok) { SFX.play('error'); return toast(r.error); }
+          SFX.play('coin');
           S.lastPack = r.cards;
           await refresh();
         } }, `購入（${S.packPrice} G）`)));
@@ -434,6 +444,11 @@ function renderSettings() {
         h('div', { class: 'row', style: 'margin-top:8px' }, '中継サーバーURL ', url),
         h('div', { class: 'muted', style: 'font-size:12px;margin:4px 0' }, '例: ws://192.168.1.10:7700 / wss://relay.example.com'),
         h('label', { class: 'row', style: 'margin-top:8px' }, stopAll, '全てのステップで優先権を止める（上級者向け）'),
+        h('div', { class: 'row', style: 'margin-top:8px' },
+          h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: SFX.on, onchange: (e) => { SFX.on = e.target.checked; renderSfxToggle(); SFX.play('click'); } }), '効果音'),
+          h('span', { class: 'muted' }, '音量'),
+          h('input', { type: 'range', min: 0, max: 100, value: Math.round(SFX.vol * 100), oninput: (e) => { SFX.vol = e.target.value / 100; }, onchange: () => SFX.play('cast') })),
+        h('div', { class: 'muted', style: 'font-size:12px' }, '効果音の設定はこの端末のブラウザに保存され、すぐに反映されます'),
         h('button', { class: 'primary', style: 'margin-top:12px', onclick: async () => {
           await api('/api/profile', 'POST', { name: name.value, settings: { serverUrl: url.value.trim(), stopAll: stopAll.checked } });
           await loadProfile(); renderWho(); toast('保存しました', 'info');
@@ -831,6 +846,7 @@ if (document.fonts) { document.fonts.ready.then(() => fitCards()); document.font
 (async function init() {
   await Promise.all([loadProfile(), loadCards()]);
   renderWho();
+  renderSfxToggle();
   connect();
   go(S.status.mode === 'match' ? 'game' : 'top');
 })();

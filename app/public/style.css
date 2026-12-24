@@ -20,7 +20,8 @@ h3 { margin: 16px 0 8px; font-size: 15px; color: var(--accent); }
 #topbar { display: flex; justify-content: space-between; align-items: center; padding: 8px 18px; border-bottom: 1px solid var(--line); background: #0d0e14cc; height: 46px; }
 .brand { font-weight: 900; letter-spacing: .25em; cursor: pointer; font-size: 18px; }
 .brand span { color: var(--accent); }
-#who { color: var(--muted); font-size: 14px; }
+#who { color: var(--muted); font-size: 14px; margin-left: auto; }
+#sfx-toggle { margin-left: 10px; background: none; border: 1px solid var(--line); border-radius: 8px; font-size: 16px; padding: 2px 8px; cursor: pointer; }
 #who b { color: var(--accent); }
 main { height: calc(100vh - 46px); overflow: auto; }
 .screen { display: none; padding: 20px; }
