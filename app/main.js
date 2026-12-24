@@ -34,6 +34,16 @@ function cardList() {
   }));
 }
 
+/** セットの表示用情報: 収集対象（基本土地・トークンを除く）の種類数、基本土地の数、パックの絵に使うカード */
+function setInfo(code) {
+  const defs = Object.values(store.defs).filter((d) => d.set === code);
+  const pool = defs.filter((d) => d.rarity !== 'basic' && d.rarity !== 'token');
+  const collectible = defs.filter((d) => !(d.isLand && d.supertypes.includes('Basic')) && d.rarity !== 'token');
+  const pick = pool.find((d) => d.rarity === 'mythic') || pool.find((d) => d.rarity === 'rare') || pool[0];
+  return { packable: pool.length >= PACK_SIZE, collectible: collectible.length, basicCount: defs.length - collectible.length - defs.filter((d) => d.rarity === 'token').length,
+    featured: pick ? pick.id : null, featuredImage: pick ? `/img/${encodeURIComponent(pick.id)}` : null };
+}
+
 function sendJson(res, code, obj) {
   res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
   res.end(JSON.stringify(obj));
@@ -76,7 +86,7 @@ async function api(req, res, url) {
   if (p === '/api/profile' && M === 'POST') { profile.update(await readObj(req, 64 * 1024)); return sendJson(res, 200, { ok: true, profile: profile.public() }); }
   if (p === '/api/cards' && M === 'GET') return sendJson(res, 200, { cards: cardList() });
   if (p === '/api/campaign' && M === 'GET') return sendJson(res, 200, require('./lib/campaign').campaignList(profile, store));
-  if (p === '/api/sets' && M === 'GET') return sendJson(res, 200, { sets: store.sets.map(({ dir, ...s }) => ({ ...s, packable: Object.values(store.defs).filter((d) => d.set === s.code && d.rarity !== 'basic' && d.rarity !== 'token').length >= PACK_SIZE })), loadErrors: store.loadErrors });
+  if (p === '/api/sets' && M === 'GET') return sendJson(res, 200, { sets: store.sets.map(({ dir, ...s }) => ({ ...s, ...setInfo(s.code) })), loadErrors: store.loadErrors });
   if (p === '/api/import' && M === 'POST') {
     const b = await readObj(req);
     const files = b.files === undefined ? {} : b.files;

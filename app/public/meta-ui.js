@@ -179,7 +179,7 @@ function renderResultModal(modal) {
         h('span', {}, q.desc), h('b', {}, q.done ? `達成！ ${q.reward} G` : `${q.progress}/${q.goal}（+${q.add}）`)))) : null,
     h('div', { class: 'm-btns' },
       m.next ? h('button', { class: 'primary m-next', onclick: () => { close(); S.campaign = null; send(m.next); } }, `次のステージへ（${m.campaign.next}）`) : null,
-      m.again ? h('button', { class: m.next ? '' : 'primary', onclick: () => { close(); send(m.again); } }, m.next ? 'もう一度' : 'もう一度（同じ設定で）') : null,
+      m.again ? h('button', { class: m.next ? '' : 'primary', onclick: () => { close(); send(m.again); } }, m.next ? 'もう一度' : [h('span', { class: 'm-btn-long' }, 'もう一度（同じ設定で）'), h('span', { class: 'm-btn-short' }, 'もう一度')]) : null,
       h('button', { class: m.again || m.next ? '' : 'primary', onclick: () => { close(); send({ t: 'leaveMatch' }); go('top'); } }, 'トップへ戻る'),
       h('button', { onclick: () => { m.dismissed = true; modal.classList.add('hidden'); } }, '盤面を見る'))));
   modal.classList.remove('hidden');
@@ -213,6 +213,7 @@ function metaRewardCards(c) {
   const w = Math.max(72, Math.min(104, Math.floor((Math.min(innerWidth * 0.94, 480) - 60) / 4) - 8));
   return h('div', { class: 'm-reward-cards' },
     h('div', { class: 'm-rw-sub' }, `手に入れたカード ${c.cards.length}枚`, fresh ? h('span', { class: 'm-sub' }, `新しいカード ${fresh}種類`) : null, h('span', { class: 'm-hint' }, 'タップで拡大')),
+    h('button', { class: 'small primary m-open-reward', onclick: () => metaPackModal(pack, { title: `「${c.name}」クリア報酬` }) }, 'パックを開ける'),
     h('div', { class: 'grid reveal' }, c.cards.map((id, i) => metaPackCard(id, i, pack, { w, zoom: true }))));
 }
 
@@ -228,6 +229,8 @@ function metaPackCard(id, i, pack, { w = 160, zoom = false } = {}) {
   c.style.animationDelay = `${i * 0.12}s`;
   cell.append(c);
   if (from === 0) cell.append(h('div', { class: 'm-new' }, 'NEW'));
+  const gem = metaRarityGem(def.rarity);
+  if (gem) cell.append(gem);
   cell.append(h('div', { class: 'under m-cnt' + (to > (((S.profile || {}).shopRules || {}).sellKeep || 4) ? ' extra' : '') }, `×${from} → ×${to}`));
   return cell;
 }
@@ -281,3 +284,208 @@ document.addEventListener('click', (e) => {
   send({ t: 'leaveMatch' });
   S.status = { ...S.status, mode: 'idle', ended: false };
 }, true);
+
+
+/* ---------- パック: 見た目と開封演出 ---------- */
+const RARITY_JA = { common: 'コモン', uncommon: 'アンコモン', rare: 'レア', mythic: '神話レア' };
+const RARITY_LETTER = { common: 'C', uncommon: 'U', rare: 'R', mythic: 'M' };
+const metaReduced = () => typeof REDUCED_MOTION !== 'undefined' && REDUCED_MOTION.matches;
+
+/** レアリティの印（C/U/R/M の色つき宝石） */
+function metaRarityGem(r) {
+  if (!RARITY_LETTER[r]) return null;
+  return h('span', { class: 'm-gem ' + r, title: RARITY_JA[r] }, RARITY_LETTER[r]);
+}
+
+/** セットの種類数の表示（収集の数え方と合わせて、基本土地は除く） */
+function metaSetCountText(s) {
+  const n = s.collectible !== undefined ? s.collectible : s.cardCount;
+  return s.basicCount ? `${n}種類（基本土地${s.basicCount}種を除く）` : `${n}種類`;
+}
+
+/** セットごとの色合い（コードから決める）と記号 */
+function metaSetLook(code) {
+  const fixed = { AD1: [268, '✦'], AD2: [32, '◈'], ORG: [196, '✪'] };
+  if (fixed[code]) return { hue: fixed[code][0], sym: fixed[code][1] };
+  let x = 0;
+  for (const ch of String(code)) x = (x * 31 + ch.charCodeAt(0)) >>> 0;
+  return { hue: x % 360, sym: ['❖', '✶', '⬢', '✧', '☗', '⚜'][x % 6] };
+}
+
+/** パックの絵（ショップ・開封画面で使う） */
+function metaPackArt(s, { big = false } = {}) {
+  const set = s || {};
+  const { hue, sym } = metaSetLook(set.code);
+  const img = set.featuredImage;
+  return h('div', { class: 'm-packart' + (big ? ' big' : ''), style: `--h:${hue}`, 'aria-label': `${set.name || set.code} のパック` },
+    h('div', { class: 'm-pa-foil' }),
+    h('div', { class: 'm-pa-top' }, h('span', {}, 'ARCANA DUEL'), h('span', { class: 'm-pa-sym' }, sym)),
+    h('div', { class: 'm-pa-win' }, img ? h('img', { src: img, alt: '', loading: 'lazy', onerror: (e) => e.target.remove() }) : null, h('span', { class: 'm-pa-symbig' }, sym)),
+    h('div', { class: 'm-pa-name' }, set.name || set.code || ''),
+    h('div', { class: 'm-pa-foot' }, h('b', {}, set.code || ''), h('span', {}, '8枚入り')));
+}
+
+/** ショップ: パックを買って開封画面を開く */
+async function metaBuyPack(s) {
+  if (!metaConfirmPack(s.code)) return null;
+  const r = await api('/api/shop/pack', 'POST', { set: s.code });
+  if (!r.ok) { SFX.play('error'); toast(r.error); return null; }
+  SFX.play('coin');
+  r.set = s;
+  S.lastPack = r;
+  metaToastAchievements(r.achievements);
+  metaPackModal(r, { set: s, again: true });
+  await Promise.all([loadProfile(), loadCards()]);
+  renderWho();
+  if (S.screen === 'shop') renderShop();
+  metaPackModalGold();
+  return r;
+}
+
+/** 開封画面の「もう1パック」ボタンの状態を所持ゴールドに合わせる */
+function metaPackModalGold() {
+  const b = document.querySelector('#m-packov .m-po-again');
+  if (b) b.disabled = (S.profile.gold || 0) < (S.packPrice || 150);
+}
+
+/** 開封画面のカードの大きさ（8枚が画面に収まるように列数を選ぶ） */
+function metaPackLayout(n) {
+  const W = Math.min(innerWidth, 1400) - 28, H = innerHeight - (innerWidth < 600 ? 168 : 178);
+  let best = { cols: 4, w: 60 };
+  for (const cols of [8, 4, 3, 2]) {
+    if (cols > n && cols !== 4) continue;
+    const rows = Math.ceil(n / cols), gx = 10, gy = 36;
+    const w = Math.floor(Math.min((W - gx * (cols - 1)) / cols, ((H - gy * rows) / rows) / 1.4, 200));
+    if (w > best.w) best = { cols, w };
+  }
+  return best;
+}
+
+/**
+ * パックの開封画面。pack = { cards: [id...], before: {id: 開封前の所持数} }
+ * opts.set: セット（絵に使う）, opts.again: 「もう1パック」を出す, opts.revealed: 最初から全部表にする, opts.title: 見出し
+ */
+function metaPackModal(pack, opts = {}) {
+  let ov = document.getElementById('m-packov');
+  if (!ov) {
+    ov = h('div', { id: 'm-packov', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'パック開封' });
+    document.body.append(ov);
+    addEventListener('resize', () => { if (ov._relayout) ov._relayout(); });
+    document.addEventListener('keydown', (e) => {
+      if (ov.classList.contains('hidden') || !$('#zoom').classList.contains('hidden')) return;
+      if (e.key === 'Escape') ov._close && ov._close();
+      else if (e.key === ' ' || e.key === 'Enter') { if (ov._next && !e.target.closest('button')) { e.preventDefault(); ov._next(); } }
+    });
+  }
+  const set = opts.set || (S.sets || []).find((x) => pack.cards[0] && S.cardMap[pack.cards[0]] && x.code === S.cardMap[pack.cards[0]].set) || null;
+  const look = metaSetLook(set && set.code);
+  const defs = pack.cards.map((id) => S.cardMap[id] || { id, name: id });
+  const reduced = metaReduced();
+  const state = { opened: !!opts.revealed, shown: new Set(opts.revealed ? defs.map((_, i) => i) : []) };
+  const timers = [];
+  const close = () => { timers.forEach(clearTimeout); ov.classList.add('hidden'); ov.innerHTML = ''; ov._next = ov._relayout = ov._close = null; };
+
+  ov.innerHTML = '';
+  ov.className = 'm-packov' + (reduced ? ' reduced' : '');
+  ov.style.setProperty('--h', look.hue);
+  const title = h('div', { class: 'm-po-title' }, h('b', {}, opts.title || (set ? set.name : 'パック開封')), h('span', { class: 'm-po-count' }));
+  const body = h('div', { class: 'm-po-body' });
+  const summary = h('div', { class: 'm-po-sum' });
+  const allBtn = h('button', { class: 'primary m-po-all' }, 'すべて開く');
+  const againBtn = opts.again && set ? h('button', { class: 'm-po-again', disabled: (S.profile.gold || 0) < (S.packPrice || 150) }, `もう1パック開ける（${S.packPrice || 150}G）`) : null;
+  const closeBtn = h('button', { class: 'm-po-close' }, '閉じる');
+  const hint = h('div', { class: 'm-po-hint' });
+  ov.append(h('div', { class: 'm-po-inner' }, title, body, h('div', { class: 'm-po-foot' }, summary, hint, h('div', { class: 'm-po-btns' }, allBtn, againBtn, closeBtn))));
+
+  const updateFoot = () => {
+    const n = state.shown.size, all = n === defs.length;
+    title.querySelector('.m-po-count').textContent = state.opened ? `${n}/${defs.length}枚` : '';
+    allBtn.classList.toggle('hidden', all);
+    if (againBtn) againBtn.classList.toggle('primary', all);
+    closeBtn.classList.toggle('primary', all && !againBtn);
+    hint.textContent = !state.opened ? '' : all ? (NO_HOVER.matches ? '長押しで拡大' : 'クリックで拡大') : 'カードをタップしてめくる';
+    if (all) {
+      const fresh = defs.filter((d, i) => !(pack.before || {})[d.id] && pack.cards.indexOf(d.id) === i).length;
+      const best = defs.reduce((b, d) => (['mythic', 'rare'].indexOf(d.rarity) > -1 && (!b || d.rarity === 'mythic') ? d : b), null);
+      summary.innerHTML = '';
+      summary.append(fresh ? h('span', { class: 'm-po-fresh' }, `新しいカード ${fresh}種類`) : h('span', {}, '新しいカードはありませんでした'),
+        best ? h('span', { class: 'm-po-best ' + best.rarity }, `${RARITY_JA[best.rarity]}: ${best.name}`) : null);
+    } else summary.innerHTML = '';
+  };
+
+  // 1枚の表示: 裏面 → めくると表面（NEW・所持数・レアリティ）
+  const slots = [];
+  const grid = h('div', { class: 'm-po-grid' });
+  const reveal = (i, { quiet = false } = {}) => {
+    if (state.shown.has(i)) return;
+    state.shown.add(i);
+    const sl = slots[i];
+    sl.classList.add('flipped');
+    timers.push(setTimeout(() => sl.classList.add('done'), reduced ? 0 : 600));
+    const r = defs[i].rarity;
+    if (r === 'rare' || r === 'mythic') sl.classList.add('shine');
+    if (!quiet) SFX.play(r === 'mythic' ? 'win' : r === 'rare' ? 'cast' : 'draw');
+    updateFoot();
+  };
+  const nextIdx = () => defs.findIndex((_, i) => !state.shown.has(i));
+  defs.forEach((d, i) => {
+    const front = h('div', { class: 'm-po-face m-po-front' });
+    const fc = metaPackCard(d.id, i, pack, { w: 100 });
+    fc.querySelector('.card').style.animationDelay = '0s';
+    front.append(fc);
+    const back = h('div', { class: 'm-po-face m-po-back' }, h('span', {}, look.sym));
+    const flip = h('div', { class: 'm-po-flip' }, back, front);
+    const slot = h('div', { class: 'm-po-slot r-' + (d.rarity || 'common') }, flip);
+    slot.addEventListener('click', (e) => {
+      if (!state.shown.has(i)) { e.stopPropagation(); reveal(i); }
+      else if (!NO_HOVER.matches) openZoom(d);
+    });
+    slots.push(slot);
+    grid.append(slot);
+  });
+
+  // パック（タップで開封）
+  const packEl = h('div', { class: 'm-po-pack', tabindex: '0' }, metaPackArt(set || { code: '?' }, { big: true }), h('div', { class: 'm-po-tap' }, 'タップして開封'));
+  const openPack = () => {
+    if (state.opened) return;
+    state.opened = true;
+    SFX.play('draw');
+    const show = () => { body.innerHTML = ''; body.append(grid); updateFoot(); };
+    if (reduced) show();
+    else { packEl.classList.add('tear'); timers.push(setTimeout(show, 420)); }
+    updateFoot();
+  };
+  packEl.addEventListener('click', openPack);
+
+  const relayout = () => {
+    const { cols, w } = metaPackLayout(defs.length);
+    grid.style.setProperty('--cols', cols);
+    grid.style.setProperty('--cw', w + 'px');
+    grid.querySelectorAll('.card').forEach((c) => c.style.setProperty('--w', w + 'px'));
+  };
+  relayout();
+  ov._relayout = relayout;
+  ov._close = close;
+  ov._next = () => { if (!state.opened) openPack(); else { const k = nextIdx(); if (k >= 0) reveal(k); } };
+
+  allBtn.onclick = () => {
+    if (!state.opened) { state.opened = true; body.innerHTML = ''; body.append(grid); }
+    const rest = defs.map((_, i) => i).filter((i) => !state.shown.has(i));
+    if (reduced) { rest.forEach((i) => reveal(i, { quiet: true })); }
+    else rest.forEach((i, k) => timers.push(setTimeout(() => reveal(i, { quiet: k < rest.length - 1 && !['rare', 'mythic'].includes(defs[i].rarity) }), k * 140)));
+    const top = rest.map((i) => defs[i].rarity).find((r) => r === 'mythic') || rest.map((i) => defs[i].rarity).find((r) => r === 'rare');
+    if (reduced && top) SFX.play(top === 'mythic' ? 'win' : 'cast');
+    updateFoot();
+  };
+  closeBtn.onclick = close;
+  if (againBtn) againBtn.onclick = async () => { againBtn.disabled = true; const r = await metaBuyPack(set); if (!r) againBtn.disabled = false; };
+  // 背景（カードの外）をタップしても次のカードをめくれる
+  body.addEventListener('click', (e) => { if (e.target === body || e.target === grid) ov._next(); });
+
+  if (state.opened) { body.append(grid); slots.forEach((sl, i) => { sl.classList.add('flipped', 'instant', 'done'); if (['rare', 'mythic'].includes(defs[i].rarity)) sl.classList.add('shine'); }); }
+  else body.append(packEl);
+  updateFoot();
+  ov.classList.remove('hidden');
+  (state.opened ? closeBtn : packEl).focus({ preventScroll: true });
+  return ov;
+}

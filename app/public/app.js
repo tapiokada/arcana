@@ -643,22 +643,15 @@ function renderShop() {
   const refresh = async () => { await Promise.all([loadProfile(), loadCards()]); renderWho(); renderShop(); };
   if (S.shopTab === 'pack') {
     for (const s of metaPackOrder(S.sets.filter((x) => x.packable !== false))) {
-      el.append(h('div', { class: 'panel pack', style: 'margin-bottom:12px' },
-        h('div', { class: 'pack-art' }, s.code),
-        h('div', { style: 'flex:1;min-width:0' }, h('b', {}, s.name), h('div', { class: 'muted' }, `${s.cardCount}種類 / 1パック8枚（コモン5・アンコモン2・レア以上1）`), s.description ? h('div', { class: 'muted', style: 'font-size:12px' }, s.description) : null, metaSetProgress(s.code)),
-        h('button', { class: 'primary', disabled: S.profile.gold < S.packPrice, onclick: async () => {
-          if (!metaConfirmPack(s.code)) return;
-          const r = await api('/api/shop/pack', 'POST', { set: s.code });
-          if (!r.ok) { SFX.play('error'); return toast(r.error); }
-          SFX.play('coin');
-          S.lastPack = r;
-          metaToastAchievements(r.achievements);
-          await refresh();
-        } }, `購入（${S.packPrice} G）`)));
+      el.append(h('div', { class: 'panel pack m-shop-pack', style: 'margin-bottom:12px' },
+        metaPackArt(s),
+        h('div', { class: 'm-shop-info' }, h('b', {}, s.name), h('div', { class: 'muted' }, metaSetCountText(s), ' / 1パック8枚（コモン5・アンコモン2・レア以上1）'), s.description ? h('div', { class: 'muted m-shop-desc' }, s.description) : null, metaSetProgress(s.code)),
+        h('button', { class: 'primary m-shop-buy', disabled: S.profile.gold < S.packPrice, onclick: () => metaBuyPack(s) }, `購入（${S.packPrice} G）`)));
     }
     if (S.lastPack && S.lastPack.cards) {
       const fresh = S.lastPack.cards.filter((id, i) => !S.lastPack.before[id] && S.lastPack.cards.indexOf(id) === i).length;
-      el.append(h('h3', {}, '開封結果', fresh ? h('span', { class: 'm-sub' }, `新しいカード ${fresh}種類`) : null),
+      el.append(h('h3', { class: 'm-last-h' }, '前回の開封結果', fresh ? h('span', { class: 'm-sub' }, `新しいカード ${fresh}種類`) : null,
+        h('button', { class: 'small m-last-open', onclick: () => metaPackModal(S.lastPack, { set: S.lastPack.set, revealed: true }) }, '大きく見る')),
         h('div', { class: 'grid reveal' }, S.lastPack.cards.map((id, i) => metaPackCard(id, i, S.lastPack))));
     }
   } else {
