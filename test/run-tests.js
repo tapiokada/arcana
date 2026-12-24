@@ -12,6 +12,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   console.log('[1b] 第2弾ルールの単体テスト');
   console.log(execFileSync('node', [path.join(__dirname, 'mechanics.js')]).toString().trimEnd());
 
+  console.log('[1b2] ブロック指定（ブロックできる攻撃クリーチャーの一覧）');
+  console.log(execFileSync('node', [path.join(__dirname, 'blocks.js')]).toString().trimEnd());
+
   console.log('[1c] 経済・報酬・デイリー・移行の単体テスト');
   console.log(execFileSync('node', [path.join(__dirname, 'meta.js')]).toString().trimEnd());
   console.log('[1d] AIの難易度・AIデッキ・キャンペーン');

@@ -138,11 +138,20 @@ main { height: calc(100vh - var(--tb)); height: calc(100dvh - var(--tb)); overfl
 .pbar .z:hover { color: var(--text); }
 .pbar.active-turn { border-color: #d9a44188; }
 .zone { display: flex; gap: 8px; align-items: flex-end; min-height: 0; min-width: 0; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; padding: 6px 4px 6px; scrollbar-width: thin; }
-.bf-half { flex: 1; display: flex; flex-direction: column; justify-content: space-between; min-height: 0; min-width: 0; border-radius: 10px; padding: 0 4px; container-type: size; }
-.bf-half.opp { flex-direction: column-reverse; }
-/* 盤面のカードは、空いている高さに合わせて大きさを変える（コンテナクエリ非対応の環境では固定サイズ） */
-.zone.lands .card { --w: 66px; --w: clamp(28px, calc((100cqh - 36px) * .34 / 1.4), 84px); }
-.zone.perms .card { --w: 92px; --w: clamp(34px, calc((100cqh - 36px) * .66 / 1.4), 136px); }
+/* 盤面: 土地以外（左）と土地（右）を横に並べ、それぞれ枚数に応じて横幅を分け合う。
+   カードは、その欄の高さいっぱい（枚数が多いときは横幅に収まる大きさ）まで大きくする */
+.bf-half { flex: 1; display: flex; flex-direction: row; align-items: stretch; gap: 8px; min-height: 0; min-width: 0; border-radius: 10px; padding: 0 4px; }
+.bf-half .zone { container-type: size; align-items: center; height: 100%; }
+.bf-half .zone.perms { flex: calc(var(--n, 1) + 1) 1 0; }
+.bf-half .zone.lands { flex: calc(var(--n, 1) * .45 + .8) 1 0; justify-content: flex-end; }
+.bf-half .zone.lands.empty { flex: 0 0 0; padding: 0; }
+/* --n: 欄の中のカード枚数（app.js が設定）。高さで決まる大きさと、横幅を枚数で割った大きさの小さい方 */
+.zone .slot { --fit: min(calc((100cqh - 18px) * var(--hf, 1) / 1.4), calc((100cqw - 8px) / var(--n, 1) - var(--gap, 10px))); }
+.zone.lands .slot { --w: 66px; --w: clamp(28px, var(--fit), var(--maxw-land, 120px)); }
+.zone.perms .slot { --w: 92px; --w: clamp(34px, var(--fit), var(--maxw-perm, 190px)); }
+.zone .slot > .card { --w: inherit; }
+/* タップした（傾けた）カードが隣と重ならないよう、少し間をあける */
+.zone .slot.tapped { margin-inline: calc(var(--w) * .12); }
 .zone .slot { position: relative; transition: transform .2s; padding-top: 4px; flex: none; }
 .zone .slot.tapped { transform: rotate(14deg) translateY(6px); opacity: .85; }
 .zone .slot.tapped .card { filter: brightness(.75); }
@@ -215,6 +224,10 @@ main { height: calc(100vh - var(--tb)); height: calc(100dvh - var(--tb)); overfl
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 70; display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
 #toast div { background: #3a1f24; border: 1px solid var(--danger); padding: 8px 16px; border-radius: 8px; animation: fade 4s forwards; }
 #toast div.info { background: #1f3a2a; border-color: var(--ok); }
+/* ブロックできない攻撃クリーチャー（ブロック・クリーチャーを選んでいるとき） */
+.slot.block-illegal .card { filter: grayscale(.7) brightness(.55); cursor: not-allowed; }
+.slot.block-illegal .att { background: #7a2530e6; }
+.slot.menace-warn .att { background: #b0503ae6; }
 @keyframes fade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 .result { font-size: 40px; font-weight: 900; text-align: center; margin: 10px 0; }
 .result.win { color: var(--accent); } .result.lose { color: #9aa; }
@@ -245,6 +258,7 @@ main { height: calc(100vh - var(--tb)); height: calc(100dvh - var(--tb)); overfl
 #showcase .sc-label { background: #000d; color: #ffd37a; padding: 4px 14px; border-radius: 999px; font-weight: 800; border: 1px solid #ff7a5c; }
 #showcase .card { box-shadow: 0 10px 40px #000c, 0 0 0 3px #ff7a5c; }
 #showcase.sc-in { animation: scin 1.2s ease both; }
+@keyframes scin-corner { 0% { opacity: 0; transform: translateX(20px); } 15%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 @keyframes scin { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.7); } 15%, 80% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(.96); } }
 .lifefx { position: fixed; z-index: 95; pointer-events: none; transform: translate(-50%, -50%); font-weight: 900; font-size: 30px; text-shadow: 0 2px 6px #000, 0 0 2px #000; animation: lifeup 1.4s ease-out forwards; font-family: system-ui, sans-serif; }
 .lifefx.minus { color: #ff6a5a; } .lifefx.plus { color: #6fe29a; }
@@ -326,6 +340,18 @@ input, select, textarea { max-width: 100%; }
   #modal .box.mbox { padding: 12px; }
   .mbox h2 { font-size: 17px; margin-bottom: 8px; }
 }
+/* 縦向きのスマホ・タブレット: 横幅が狭いので、土地を下（相手側は上）の段に分ける */
+@media (max-width: 1000px) and (min-height: 501px) {
+  .bf-half { flex-direction: column; justify-content: space-between; gap: 0; }
+  .bf-half.opp { flex-direction: column-reverse; }
+  .bf-half .zone { height: auto; }
+  .bf-half .zone.perms { flex: 66 1 0; }
+  .bf-half .zone.lands { flex: 34 1 0; justify-content: flex-start; }
+  .bf-half .zone.perms.empty, .bf-half .zone.lands.empty { flex: 0 0 0; padding: 0; }
+  .zone .slot { --gap: 7px; }
+  .zone.perms .slot { --maxw-perm: 136px; }
+  .zone.lands .slot { --maxw-land: 84px; }
+}
 @media (max-width: 600px) {
   :root { --tb: 40px; }
   #topbar { padding: 6px 10px; }
@@ -353,13 +379,17 @@ input, select, textarea { max-width: 100%; }
   .menu-btn { width: auto; min-height: 36px !important; }
   .handzone { padding: 6px 2px 1px; }
   .handzone .card { --w: 64px; }
-  .bf-half, .bf-half.opp { flex-direction: row; justify-content: flex-start; align-items: stretch; gap: 6px; }
-  .bf-half .zone { align-items: center; }
-  .bf-half .zone.lands { flex: 0 1 38%; }
-  .bf-half .zone.perms { flex: 1 1 auto; }
-  .zone.perms .card { --w: clamp(30px, calc((100cqh - 18px) / 1.4), 92px); }
-  .zone.lands .card { --w: clamp(26px, calc((100cqh - 18px) * .8 / 1.4), 64px); }
+  .bf-half { gap: 6px; }
+  .bf-half .zone.lands { --hf: .8; --maxw-land: 64px; }
+  .bf-half .zone.perms { --maxw-perm: 92px; }
+  .zone .slot { --gap: 8px; }
   .pbar { padding: 1px 8px; }
+  /* 墓地ボタンの押せる範囲が画面の上にはみ出さないようにする */
+  .pbar .z { padding: 6px 6px; margin: -6px -2px; }
+  /* 相手の行動の演出は、盤面を隠さないよう右上に小さく出す */
+  #showcase { left: auto; right: 8px; top: 8px; transform: none; gap: 4px; }
+  #showcase .sc-label { font-size: 11px; padding: 2px 8px; }
+  #showcase.sc-in { animation: scin-corner 1.2s ease both; }
   .pbar .life { font-size: 16px; }
   .center { padding: 2px 6px; }
   .mrow .card { --w: 84px; }
