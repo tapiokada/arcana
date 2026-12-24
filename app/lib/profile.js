@@ -3,10 +3,15 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { validateDeck, isBasic } = require('./decks');
+const { validateDeck, isBasic, DECK_RULES } = require('./decks');
+const M = require('./meta');
 
 const PRICES = { common: 20, uncommon: 60, rare: 200, mythic: 500, basic: 0 };
-const SELL_RATE = 0.4;
+// 売却: デッキに入れられる上限（4枚）を超えた分は定価の24%、4枚目までは10%。
+// パックを開けてすべて売っても期待値は約105G（パック150G）になり、買って売るだけでは増えない。
+const SELL_RATE = 0.24;
+const SELL_RATE_CORE = 0.1;
+const SELL_KEEP = DECK_RULES.maxCopies;
 const PACK_PRICE = 150;
 const PACK_SLOTS = { common: 5, uncommon: 2, rare: 1 };
 const PACK_SIZE = Object.values(PACK_SLOTS).reduce((a, b) => a + b, 0);
@@ -20,11 +25,29 @@ class Profile {
     if (!this.data) {
       this.data = {
         name: 'プレイヤー' + Math.floor(Math.random() * 9000 + 1000), gold: 1000, collection: {}, decks: [],
-        settings: { serverUrl: 'ws://localhost:7700', stopAll: false }, stats: { wins: 0, losses: 0 }, starterGranted: [],
+        settings: { serverUrl: 'ws://localhost:7700', stopAll: false }, stats: M.emptyStats(), starterGranted: [],
+        history: [], achievements: {}, starterMythics: [],
       };
     }
+    this.now = () => new Date();
+    this.migrate();
     this.grantStarters();
     this.save();
+  }
+
+  /** 古い形式のプロフィールを現在の形式へ移行する */
+  migrate() {
+    const d = this.data;
+    const st = d.stats || {};
+    if (!st.ai || !st.online) {
+      const s = M.emptyStats();
+      s.online.w = st.wins || 0;
+      s.online.l = st.losses || 0;
+      d.stats = s;
+    }
+    if (!Array.isArray(d.history)) d.history = [];
+    if (!d.achievements || typeof d.achievements !== 'object') d.achievements = {};
+    if (!Array.isArray(d.starterMythics)) d.starterMythics = [];
   }
 
   save() {
@@ -52,8 +75,14 @@ class Profile {
         if (!this.data.starterGranted.includes(s.code)) this.data.starterGranted.push(s.code);
         continue;
       }
-      if (!s.starter || this.data.starterGranted.includes(s.code)) continue;
+      if (!s.starter) continue;
       const defs = Object.values(this.store.defs).filter((d) => d.set === s.code);
+      // 神話レアも1枚ずつ配布（既存プロフィールにも1回だけ配布する）
+      if (!this.data.starterMythics.includes(s.code)) {
+        for (const d of defs) if (d.rarity === 'mythic') this.data.collection[d.id] = (this.data.collection[d.id] || 0) + 1;
+        this.data.starterMythics.push(s.code);
+      }
+      if (this.data.starterGranted.includes(s.code)) continue;
       for (const d of defs) {
         const n = { common: 4, uncommon: 2, rare: 1 }[d.rarity] || 0;
         if (n) this.data.collection[d.id] = (this.data.collection[d.id] || 0) + n;
@@ -87,7 +116,7 @@ class Profile {
   }
 
   public() {
-    return { ...this.data, decks: this.data.decks.map((d) => ({ ...d, errors: this.deckErrors(d), count: Object.values(d.cards).reduce((a, b) => a + b, 0) })) };
+    return { ...this.data, daily: this.getDaily(), collectionSummary: this.collectionSummary(), achievementList: this.achievementList(), decks: this.data.decks.map((d) => ({ ...d, errors: this.deckErrors(d), count: Object.values(d.cards).reduce((a, b) => a + b, 0) })) };
   }
 
   update({ name, settings }) {
@@ -117,7 +146,10 @@ class Profile {
 
   // ---- ショップ ----
   price(def) { return def.price ?? PRICES[def.rarity] ?? 0; }
-  sellPrice(def) { return Math.floor(this.price(def) * SELL_RATE); }
+  /** have 枚持っているときに1枚売った場合の売値（4枚を超える分は高く売れる） */
+  sellPrice(def, have = this.data.collection[def.id] || 0) {
+    return Math.floor(this.price(def) * (have > SELL_KEEP ? SELL_RATE : SELL_RATE_CORE));
+  }
 
   buyPack(setCode) {
     const defs = Object.values(this.store.defs).filter((d) => d.set === setCode && d.rarity !== 'basic' && d.rarity !== 'token');
@@ -134,9 +166,12 @@ class Profile {
       }
     }
     this.data.gold -= PACK_PRICE;
+    const before = {};
+    for (const id of got) if (!(id in before)) before[id] = this.data.collection[id] || 0;
     for (const id of got) this.data.collection[id] = (this.data.collection[id] || 0) + 1;
+    const achievements = this.checkAchievements();
     this.save();
-    return { ok: true, cards: got, gold: this.data.gold };
+    return { ok: true, cards: got, before, gold: this.data.gold, achievements, collection: this.collectionSummary().find((x) => x.code === setCode) };
   }
 
   buy(defId, count = 1) {
@@ -146,8 +181,9 @@ class Profile {
     if (this.data.gold < cost) return { ok: false, error: 'ゴールドが足りません' };
     this.data.gold -= cost;
     this.data.collection[defId] = (this.data.collection[defId] || 0) + count;
+    const achievements = this.checkAchievements();
     this.save();
-    return { ok: true, gold: this.data.gold };
+    return { ok: true, gold: this.data.gold, achievements };
   }
 
   sell(defId, count = 1) {
@@ -156,19 +192,117 @@ class Profile {
     if (!d || have < count) return { ok: false, error: '所持数が足りません' };
     // デッキで使用中の枚数を下回らないか確認
     const used = Math.max(0, ...this.data.decks.map((k) => k.cards[defId] || 0));
+    let g = 0;
+    for (let i = 0; i < count; i++) g += this.sellPrice(d, have - i);
     this.data.collection[defId] = have - count;
-    this.data.gold += this.sellPrice(d) * count;
+    this.data.gold += g;
     this.save();
-    return { ok: true, gold: this.data.gold, warning: have - count < used ? 'デッキで使用中のカードが所持数を下回りました' : null };
+    return { ok: true, gold: this.data.gold, earned: g, warning: have - count < used ? 'デッキで使用中のカードが所持数を下回りました' : null };
   }
 
-  reward(kind, won) {
-    const g = REWARDS[kind][won ? 'win' : 'loss'];
-    this.data.gold += g;
-    if (kind === 'online') this.data.stats[won ? 'wins' : 'losses']++;
-    this.save();
-    return g;
+  // ---- デイリー・クエスト ----
+  /** 今日（ローカル日付）のクエスト。日付が変わっていたら作り直す */
+  getDaily() {
+    const date = M.localDate(this.now());
+    if (!this.data.daily || this.data.daily.date !== date) {
+      this.data.daily = { date, quests: M.questsFor(date), firstWinDone: false };
+    }
+    return this.data.daily;
   }
+
+  claimQuest(id) {
+    const q = this.getDaily().quests.find((x) => x.id === id);
+    if (!q) return { ok: false, error: 'クエストが見つかりません' };
+    if (q.claimed) return { ok: false, error: '受け取り済みです' };
+    if (q.progress < q.goal) return { ok: false, error: 'まだ達成していません' };
+    q.claimed = true;
+    this.data.gold += q.reward;
+    this.save();
+    return { ok: true, gold: this.data.gold, reward: q.reward, daily: this.data.daily };
+  }
+
+  // ---- コレクション・実績 ----
+  /** セットごとの所持種類数（基本土地・トークンを除く） */
+  collectionSummary() {
+    const col = this.data.collection;
+    return this.store.sets.map((s) => {
+      const defs = Object.values(this.store.defs).filter((d) => d.set === s.code && !isBasic(d) && d.rarity !== 'token');
+      const owned = defs.filter((d) => (col[d.id] || 0) > 0).length;
+      return { code: s.code, name: s.name, owned, total: defs.length, pct: defs.length ? Math.floor((owned / defs.length) * 100) : 0, free: !!(s.starter || s.grant) };
+    }).filter((x) => x.total > 0);
+  }
+
+  achievementList() {
+    return M.achievementDefs(this.collectionSummary()).map(({ check, ...a }) => ({ ...a, unlocked: this.data.achievements[a.id] || null }));
+  }
+
+  /** 条件を満たした実績を解除してゴールドを付与し、新たに解除したものを返す */
+  checkAchievements(match = null) {
+    const collection = this.collectionSummary();
+    const st = this.data.stats;
+    const ctx = { stats: st, match, collection, totalWins: st.ai.w + st.online.w };
+    const got = [];
+    for (const a of M.achievementDefs(collection)) {
+      if (this.data.achievements[a.id] || !a.check(ctx)) continue;
+      this.data.achievements[a.id] = new Date().toISOString();
+      this.data.gold += a.reward;
+      got.push({ id: a.id, name: a.name, desc: a.desc, reward: a.reward });
+    }
+    return got;
+  }
+
+  // ---- 対戦結果 ----
+  /**
+   * 1試合の結果を記録し、報酬を付与する。
+   * m = { kind: 'ai'|'online', result: 'win'|'loss'|'draw', conceded, opponent, oppColors, deckName, turns, counters }
+   * 投了・切断で終わった試合は、自分のターンが3回以上あったか相手にダメージを与えていなければ報酬なし（投了による稼ぎ防止）。
+   */
+  recordMatch(m) {
+    const c = { ...M.emptyCounters(), ...(m.counters || {}) };
+    m = { ...m, counters: c };
+    const st = this.data.stats;
+    const rec = st[m.kind] || (st[m.kind] = { w: 0, l: 0, d: 0 });
+    const valid = !m.conceded || c.myTurns >= M.MIN_TURNS_FOR_REWARD || c.damage > 0;
+    const win = m.result === 'win';
+    rec[{ win: 'w', loss: 'l', draw: 'd' }[m.result]]++;
+    if (win && valid) { st.streak++; st.bestStreak = Math.max(st.bestStreak, st.streak); } else if (m.result === 'loss') st.streak = 0;
+
+    const daily = this.getDaily();
+    const breakdown = [];
+    const quests = [];
+    if (valid) {
+      const base = REWARDS[m.kind][win ? 'win' : 'loss'];
+      breakdown.push({ label: win ? '勝利報酬' : m.result === 'draw' ? '引き分け報酬' : '参加報酬', gold: base });
+      if (win && !daily.firstWinDone) { daily.firstWinDone = true; breakdown.push({ label: '本日の初勝利ボーナス', gold: M.FIRST_WIN_BONUS }); }
+      if (win && st.streak >= 2) breakdown.push({ label: `${st.streak}連勝ボーナス`, gold: Math.min(M.STREAK_BONUS.max, (st.streak - 1) * M.STREAK_BONUS.per) });
+      for (const q of daily.quests) {
+        const def = M.QUEST_BY_ID[q.id];
+        if (!def || q.progress >= q.goal) continue;
+        const add = Math.max(0, Math.floor(def.progress(m) || 0));
+        if (!add) continue;
+        q.progress = Math.min(q.goal, q.progress + add);
+        quests.push({ id: q.id, desc: q.desc, progress: q.progress, goal: q.goal, add, done: q.progress >= q.goal, reward: q.reward });
+      }
+    }
+    const achievements = valid ? this.checkAchievements(m) : [];
+    for (const a of achievements) breakdown.push({ label: `実績「${a.name}」`, gold: a.reward, achievement: true });
+    const matchGold = breakdown.filter((b) => !b.achievement).reduce((a, b) => a + b.gold, 0);
+    this.data.gold += matchGold; // 実績分は checkAchievements で付与済み
+    const total = breakdown.reduce((a, b) => a + b.gold, 0);
+    this.data.history.unshift({
+      date: this.now().toISOString(), kind: m.kind, opponent: m.opponent || '', oppColors: m.oppColors || [], deck: m.deckName || '',
+      result: m.result, turns: m.turns || 0, reward: total,
+    });
+    this.data.history.length = Math.min(this.data.history.length, M.HISTORY_MAX);
+    this.save();
+    return {
+      valid, invalidReason: valid ? null : `自分のターンが${M.MIN_TURNS_FOR_REWARD}回未満で、ダメージも与えずに終わった試合のため報酬はありません`,
+      breakdown, reward: total, quests, achievements, streak: st.streak, gold: this.data.gold,
+    };
+  }
+
+  /** 互換用: 旧API（結果のみで記録する） */
+  reward(kind, won) { return this.recordMatch({ kind, result: won ? 'win' : 'loss' }).reward; }
 }
 
-module.exports = { Profile, PRICES, PACK_PRICE, PACK_SLOTS, PACK_SIZE, SELL_RATE, REWARDS };
+module.exports = { Profile, PRICES, PACK_PRICE, PACK_SLOTS, PACK_SIZE, SELL_RATE, SELL_RATE_CORE, SELL_KEEP, REWARDS };

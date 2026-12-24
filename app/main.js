@@ -7,7 +7,7 @@ const path = require('path');
 const { exec } = require('child_process');
 const { WebSocketServer } = require('ws');
 const { CardStore } = require('./lib/cardstore');
-const { Profile, PRICES, PACK_PRICE, PACK_SIZE, SELL_RATE } = require('./lib/profile');
+const { Profile, PRICES, PACK_PRICE, PACK_SIZE, SELL_RATE, SELL_RATE_CORE, SELL_KEEP } = require('./lib/profile');
 const { Session } = require('./lib/session');
 const { DECK_RULES } = require('./lib/decks');
 const { typeLine } = require('../engine/cards');
@@ -30,7 +30,7 @@ function cardList() {
     id: d.id, set: d.set, name: d.name, cost: d.cost, mv: d.mv, colors: d.colors, types: d.types, subtypes: d.subtypes,
     supertypes: d.supertypes, typeLine: typeLine(d), power: d.power, toughness: d.toughness, text: d.text, flavor: d.flavor,
     rarity: d.rarity, image: `/img/${encodeURIComponent(d.id)}`, imageType: d.imageType, frameLayout: d.frameLayout, owned: col[d.id] || 0,
-    basic: d.isLand && d.supertypes.includes('Basic'), price: profile.price(d), sellPrice: profile.sellPrice(d),
+    basic: d.isLand && d.supertypes.includes('Basic'), price: profile.price(d), sellPrice: profile.sellPrice(d), sellPriceExcess: profile.sellPrice(d, SELL_KEEP + 1),
   }));
 }
 
@@ -54,7 +54,7 @@ const STATIC = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; c
 async function api(req, res, url) {
   const p = url.pathname;
   const M = req.method;
-  if (p === '/api/profile' && M === 'GET') return sendJson(res, 200, { profile: profile.public(), rules: DECK_RULES, prices: PRICES, packPrice: PACK_PRICE, sellRate: SELL_RATE, status: session.status() });
+  if (p === '/api/profile' && M === 'GET') return sendJson(res, 200, { profile: profile.public(), rules: DECK_RULES, prices: PRICES, packPrice: PACK_PRICE, sellRate: SELL_RATE, sellRateCore: SELL_RATE_CORE, sellKeep: SELL_KEEP, status: session.status() });
   if (p === '/api/profile' && M === 'POST') { profile.update(await readBody(req)); return sendJson(res, 200, { ok: true, profile: profile.public() }); }
   if (p === '/api/cards' && M === 'GET') return sendJson(res, 200, { cards: cardList() });
   if (p === '/api/sets' && M === 'GET') return sendJson(res, 200, { sets: store.sets.map(({ dir, ...s }) => ({ ...s, packable: Object.values(store.defs).filter((d) => d.set === s.code && d.rarity !== 'basic' && d.rarity !== 'token').length >= PACK_SIZE })), loadErrors: store.loadErrors });
@@ -71,6 +71,8 @@ async function api(req, res, url) {
   if (p.startsWith('/api/decks/') && M === 'DELETE') return sendJson(res, 200, profile.deleteDeck(decodeURIComponent(p.slice(11))));
   if (p === '/api/shop/pack' && M === 'POST') { const b = await readBody(req); return sendJson(res, 200, profile.buyPack(b.set)); }
   if (p === '/api/shop/buy' && M === 'POST') { const b = await readBody(req); return sendJson(res, 200, profile.buy(b.id, b.count || 1)); }
+  if (p === '/api/daily' && M === 'GET') { const daily = profile.getDaily(); profile.save(); return sendJson(res, 200, { daily }); }
+  if (p === '/api/daily/claim' && M === 'POST') { const b = await readBody(req); return sendJson(res, 200, profile.claimQuest(b.id)); }
   if (p === '/api/shop/sell' && M === 'POST') { const b = await readBody(req); return sendJson(res, 200, profile.sell(b.id, b.count || 1)); }
   return sendJson(res, 404, { error: 'not found' });
 }
