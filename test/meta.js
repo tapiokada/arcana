@@ -255,5 +255,194 @@ test('ログ差分（末尾60行の窓）から新しい行だけを取り出す
   assert.deepStrictEqual(newLogLines(['a'], ['a']), []);
 });
 
+const campaign = require('../app/lib/campaign');
+
+test('ショップ: 不正な枚数・カードIDは拒否し、ゴールドも所持数も変わらない', () => {
+  const p = fresh();
+  const rare = Object.values(store.defs).find((d) => d.set === 'AD2' && d.rarity === 'rare');
+  const basic = Object.values(store.defs).find((d) => d.isLand && d.supertypes.includes('Basic'));
+  p.data.collection[rare.id] = 2;
+  const snap = () => JSON.stringify([p.data.gold, p.data.collection]);
+  const s0 = snap();
+  for (const c of [-2, 0, 1.5, NaN, Infinity, '2', null, 100, 1e9, true]) {
+    assert.strictEqual(p.buy(rare.id, c).ok, false, `buy count=${String(c)}`);
+    assert.strictEqual(p.sell(rare.id, c).ok, false, `sell count=${String(c)}`);
+  }
+  assert.strictEqual(p.sell(rare.id, 3).ok, false, '所持数を超える売却');
+  for (const id of ['NOPE', '__proto__', 'constructor', 'toString', 123, null, basic.id]) {
+    assert.strictEqual(p.buy(id, 1).ok, false, `buy id=${id}`);
+    assert.strictEqual(p.sell(id, 1).ok, false, `sell id=${id}`);
+  }
+  for (const code of ['NOPE', '__proto__', 1, null, undefined]) assert.strictEqual(p.buyPack(code).ok, false, `pack ${code}`);
+  assert.strictEqual(snap(), s0);
+  // 正しい指定は通る
+  p.data.gold = 1000;
+  assert.strictEqual(p.buy(rare.id, 2).ok, true);
+  assert.strictEqual(p.data.collection[rare.id], 4);
+  assert.strictEqual(p.data.gold, 1000 - 2 * 200);
+  assert.strictEqual(p.sell(rare.id, 4).ok, true);
+  assert.strictEqual(p.data.collection[rare.id], 0);
+});
+
+test('デッキ保存・プロフィール更新: 不正な値を受け付けない', () => {
+  const p = fresh();
+  const id = Object.keys(store.defs)[0];
+  const r = p.saveDeck({ name: 'x'.repeat(500), cards: { [id]: 2.7, NOPE: 4, __proto__: 3, [Object.keys(store.defs)[1]]: '4', [Object.keys(store.defs)[2]]: -1 } });
+  assert(r.ok);
+  assert.strictEqual(r.deck.name.length, 40);
+  assert.deepStrictEqual(Object.keys(r.deck.cards), []);
+  assert.strictEqual(p.saveDeck(null).ok, false);
+  assert.strictEqual(p.saveDeck([1]).ok, false);
+  const name = p.data.name;
+  p.update({ name: '   ' });
+  assert.strictEqual(p.data.name, name);
+  p.update({ name: 'あ'.repeat(100), settings: { serverUrl: 'javascript:alert(1)', stopAll: 'yes', __proto__: { x: 1 } } });
+  assert.strictEqual(p.data.name.length, 24);
+  assert.strictEqual(p.data.settings.serverUrl, 'ws://localhost:7700');
+  assert.strictEqual(p.data.settings.stopAll, false);
+  p.update({ settings: { serverUrl: 'wss://example.com:7700', stopAll: true } });
+  assert.strictEqual(p.data.settings.serverUrl, 'wss://example.com:7700');
+  assert.strictEqual(p.data.settings.stopAll, true);
+  p.update(null);
+});
+
+test('デイリー: 同じクエストは2回受け取れない', () => {
+  const p = fresh();
+  const q = p.getDaily().quests[0];
+  q.progress = q.goal;
+  const g = p.data.gold;
+  assert(p.claimQuest(q.id).ok);
+  assert.strictEqual(p.claimQuest(q.id).ok, false);
+  assert.strictEqual(p.claimQuest({}).ok, false);
+  assert.strictEqual(p.data.gold, g + q.reward);
+});
+
+test('キャンペーン: 全種類所持のセットのパック報酬は収集率の低いセットに差し替え、実績も結果に届く', () => {
+  const p = fresh();
+  // 最初から配布されるセットは収集済み
+  for (const c of p.collectionSummary().filter((x) => x.free)) assert.strictEqual(c.pct, 100, c.code);
+  for (const st of campaign.STAGES.filter((x) => x.reward.pack)) {
+    const r = campaign.effectiveReward(st, p);
+    const c = p.collectionSummary().find((x) => x.code === r.pack);
+    assert(c && c.pct < 100, `${st.id} のパックは未収集のセット`);
+  }
+  const list = campaign.campaignList(p, store);
+  assert(list.stages.filter((x) => /パック/.test(x.reward)).every((x) => /AD2/.test(x.reward)), '一覧にも差し替え後のセットが出る');
+  // AD2 を1枚を除いて全部所持 → c2 クリアのパックでコンプリート実績（1種類足りないなら50%）が解除される
+  const ad2 = Object.values(store.defs).filter((d) => d.set === 'AD2' && d.rarity !== 'basic' && d.rarity !== 'token');
+  ad2.forEach((d, i) => { if (i % 2 === 0) p.data.collection[d.id] = 1; });
+  p.data.campaign.cleared = ['c1'];
+  const res = campaign.grantClear(p, store, 'c2');
+  assert(res.firstClear);
+  assert.strictEqual(res.pack, 'AD2');
+  assert.strictEqual(res.cards.length, 8);
+  assert(res.achievements.some((a) => a.id === 'col50_AD2'), '収集50%の実績');
+  // 全セット収集済みなら、パックの代わりにゴールド
+  for (const d of Object.values(store.defs)) p.data.collection[d.id] = Math.max(1, p.data.collection[d.id] || 0);
+  const c7 = campaign.STAGES.find((x) => x.id === 'c7');
+  const r7 = campaign.effectiveReward(c7, p);
+  assert(!r7.pack);
+  assert.strictEqual(r7.gold, c7.reward.gold + PACK_PRICE);
+});
+
+test('セッション: キャンペーンの対戦記録に相手名とステージ番号、実績を結果へ', () => {
+  const p = fresh();
+  const ad2 = Object.values(store.defs).filter((d) => d.set === 'AD2' && d.rarity !== 'basic' && d.rarity !== 'token');
+  ad2.forEach((d, i) => { if (i % 2 === 0) p.data.collection[d.id] = 1; });
+  p.data.campaign.cleared = ['c1'];
+  const msgs = [];
+  const s = new Session({ store, profile: p, broadcast: (m) => msgs.push(m) });
+  s.handle({ t: 'startAI', deckId: p.data.decks[0].id, stage: 'c2' });
+  s.finishMatch('win', 'テスト', false);
+  const end = msgs.find((m) => m.t === 'matchEnd');
+  assert(end.campaign && end.campaign.firstClear);
+  assert(end.achievements.some((a) => a.id === 'col50_AD2'), '結果の実績一覧にパック報酬の実績');
+  assert(end.breakdown.some((b) => b.achievement && /AD2 収集50%/.test(b.label)));
+  assert.strictEqual(p.data.history[0].opponent, '森番のエルナ（キャンペーン2）');
+  assert.strictEqual(p.data.history[0].stage, 'c2');
+  s.leave();
+  s.handle({ t: 'startAI', deckId: p.data.decks[0].id, level: 'easy' });
+  s.handle({ t: 'action', action: { type: 'concede' } });
+  assert.strictEqual(p.data.history[0].opponent, 'AI（かんたん）');
+  assert.strictEqual(p.data.history[0].level, 'easy');
+  s.leave();
+});
+
 console.log(results.join('\n'));
-fs.rmSync(tmp, { recursive: true, force: true });
+
+// ---- HTTP API: 入力検証と同一オリジン確認 ----
+(async () => {
+  const { spawn } = require('child_process');
+  const port = 13890 + Math.floor(Math.random() * 50);
+  const proc = spawn('node', [path.join(ROOT, 'app/main.js'), '--port', String(port), '--no-open', '--data', path.join(tmp, 'srv')]);
+  const base = `http://127.0.0.1:${port}`;
+  const out = [];
+  const t = async (name, fn) => { try { await fn(); out.push(`  ✓ ${name}`); } catch (e) { out.push(`  ✗ ${name}: ${e.stack}`); process.exitCode = 1; } };
+  const post = (p, body, headers = {}) => fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+  try {
+    for (let i = 0; i < 50; i++) { try { await fetch(base + '/api/profile'); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+    const prof = async () => (await (await fetch(base + '/api/profile')).json()).profile;
+    const cards = (await (await fetch(base + '/api/cards')).json()).cards;
+    const rare = cards.find((c) => c.set === 'AD2' && c.rarity === 'rare');
+    const owned = cards.find((c) => c.owned > 0 && !c.basic);
+    await t('API: 負の枚数・小数・文字列での購入／売却は 400 で、所持金・所持数は変わらない', async () => {
+      const p0 = await prof();
+      for (const count of [-2, -3, 0, 1.5, '1', 'abc', null, 1000]) {
+        assert.strictEqual((await post('/api/shop/buy', { id: rare.id, count })).status, 400, `buy ${count}`);
+        const sr = await post('/api/shop/sell', { id: owned.id, count });
+        assert(sr.status === 400 || (await sr.json()).ok === false, `sell ${count}`);
+      }
+      const r = await (await post('/api/shop/sell', { id: owned.id, count: owned.owned + 1 })).json();
+      assert.strictEqual(r.ok, false);
+      for (const id of [123, '', null]) assert.strictEqual((await post('/api/shop/buy', { id })).status, 400);
+      assert.strictEqual((await (await post('/api/shop/buy', { id: 'NOPE' })).json()).ok, false);
+      assert.strictEqual((await post('/api/shop/pack', { set: { a: 1 } })).status, 400);
+      assert.strictEqual((await post('/api/shop/buy', 'not json')).status, 400);
+      assert.strictEqual((await post('/api/shop/buy', '[1,2]')).status, 400);
+      const p1 = await prof();
+      assert.strictEqual(p1.gold, p0.gold);
+      assert.deepStrictEqual(p1.collection, p0.collection);
+      // 正しい購入は通る
+      const ok = await (await post('/api/shop/buy', { id: rare.id, count: 1 })).json();
+      assert(ok.ok);
+      assert.strictEqual(ok.gold, p0.gold - rare.price);
+    });
+    await t('API: 他のオリジンからの書き換えは 403、Origin なし・同一オリジンは許可', async () => {
+      const g0 = (await prof()).gold;
+      for (const origin of ['http://evil.example', `http://localhost:${port + 1}`, 'null', 'https://127.0.0.1.evil.example']) {
+        assert.strictEqual((await post('/api/shop/pack', { set: 'AD2' }, { origin })).status, 403, origin);
+        assert.strictEqual((await post('/api/profile', { name: 'pwn' }, { origin })).status, 403, origin);
+        assert.strictEqual((await fetch(base + '/api/decks/x', { method: 'DELETE', headers: { origin } })).status, 403);
+      }
+      assert.strictEqual((await prof()).gold, g0);
+      assert.notStrictEqual((await prof()).name, 'pwn');
+      assert.strictEqual((await post('/api/profile', { name: 'テスト' }, { origin: `http://localhost:${port}` })).status, 200);
+      assert.strictEqual((await post('/api/profile', { name: 'テスト2' }, { origin: base })).status, 200);
+      assert.strictEqual((await post('/api/profile', { name: 'テスト3' })).status, 200);
+      // DNSリバインディング（Host が別名）は GET でも拒否
+      const http = require('http');
+      const st = await new Promise((resolve) => http.get({ host: '127.0.0.1', port, path: '/api/profile', headers: { host: `evil.example:${port}` } }, (r) => { r.resume(); resolve(r.statusCode); }));
+      assert.strictEqual(st, 403);
+    });
+    await t('WebSocket: 他のオリジンからの接続は拒否', async () => {
+      const WebSocket = require('ws');
+      const tryWs = (origin) => new Promise((resolve) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/ui`, origin ? { origin } : {});
+        ws.on('open', () => { ws.close(); resolve('open'); });
+        ws.on('error', () => resolve('error'));
+        ws.on('unexpected-response', () => resolve('rejected'));
+      });
+      assert.notStrictEqual(await tryWs('http://evil.example'), 'open');
+      assert.strictEqual(await tryWs(`http://localhost:${port}`), 'open');
+      assert.strictEqual(await tryWs(null), 'open');
+    });
+    await t('API: インポートの形式不正は 400', async () => {
+      assert.strictEqual((await post('/api/import', { setJson: 5 })).status, 400);
+      assert.strictEqual((await post('/api/import', { setJson: {}, files: { a: 1 } })).status, 400);
+    });
+  } finally {
+    proc.kill();
+    console.log(out.join('\n'));
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+})();

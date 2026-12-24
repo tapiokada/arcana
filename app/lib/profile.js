@@ -16,6 +16,15 @@ const PACK_PRICE = 150;
 const PACK_SLOTS = { common: 5, uncommon: 2, rare: 1 };
 const PACK_SIZE = Object.values(PACK_SLOTS).reduce((a, b) => a + b, 0);
 const REWARDS = { online: { win: 100, loss: 30 }, ai: { win: 50, loss: 10 } };
+const BUY_MAX = 99;
+const NAME_MAX = 24;
+const DECK_NAME_MAX = 40;
+const DECKS_MAX = 200;
+
+/** 1以上 max 以下の整数なら数値を返す（文字列・小数・NaN・範囲外は null） */
+function intIn(v, min, max) {
+  return typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null;
+}
 
 class Profile {
   constructor(file, store) {
@@ -121,18 +130,40 @@ class Profile {
     return { ...this.data, shopRules: { sellRate: SELL_RATE, sellRateCore: SELL_RATE_CORE, sellKeep: SELL_KEEP }, daily: this.getDaily(), collectionSummary: this.collectionSummary(), achievementList: this.achievementList(), decks: this.data.decks.map((d) => ({ ...d, errors: this.deckErrors(d), count: Object.values(d.cards).reduce((a, b) => a + b, 0) })) };
   }
 
-  update({ name, settings }) {
-    if (name !== undefined) this.data.name = String(name).slice(0, 24) || this.data.name;
-    if (settings) this.data.settings = { ...this.data.settings, ...settings };
+  update(body) {
+    const { name, settings } = body && typeof body === 'object' ? body : {};
+    if (name !== undefined) {
+      const n = String(name).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, NAME_MAX);
+      if (n) this.data.name = n;
+    }
+    if (settings && typeof settings === 'object' && !Array.isArray(settings)) {
+      // 既知の設定項目だけを型を確認して受け付ける
+      const cur = this.data.settings;
+      if (typeof settings.serverUrl === 'string' && /^wss?:\/\/[^\s]{1,200}$/.test(settings.serverUrl)) cur.serverUrl = settings.serverUrl;
+      if (typeof settings.stopAll === 'boolean') cur.stopAll = settings.stopAll;
+      for (const [k, v] of Object.entries(settings)) {
+        if (k === 'serverUrl' || k === 'stopAll' || !/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(k)) continue;
+        if (typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 200)) cur[k] = v;
+      }
+    }
     this.save();
   }
 
   deckErrors(deck) { return validateDeck(deck, this.store.defs, this.data.collection); }
 
   saveDeck(deck) {
-    const d = { id: deck.id || crypto.randomUUID(), name: String(deck.name || '新しいデッキ').slice(0, 40), cards: {} };
-    for (const [id, n] of Object.entries(deck.cards || {})) if (n > 0 && this.store.defs[id]) d.cards[id] = Math.floor(n);
+    if (!deck || typeof deck !== 'object' || Array.isArray(deck)) return { ok: false, error: 'デッキの形式が不正です' };
+    const id = typeof deck.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(deck.id) ? deck.id : crypto.randomUUID();
+    const name = String(deck.name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, DECK_NAME_MAX) || '新しいデッキ';
+    const d = { id, name, cards: {} };
+    const cards = deck.cards && typeof deck.cards === 'object' && !Array.isArray(deck.cards) ? deck.cards : {};
+    for (const [cid, n] of Object.entries(cards)) {
+      if (!Object.prototype.hasOwnProperty.call(this.store.defs, cid)) continue;
+      const k = intIn(n, 1, 999);
+      if (k) d.cards[cid] = k;
+    }
     const i = this.data.decks.findIndex((x) => x.id === d.id);
+    if (i < 0 && this.data.decks.length >= DECKS_MAX) return { ok: false, error: `デッキは${DECKS_MAX}個までです` };
     if (i >= 0) this.data.decks[i] = d; else this.data.decks.push(d);
     this.save();
     return { ok: true, deck: d, errors: this.deckErrors(d) };
@@ -153,7 +184,14 @@ class Profile {
     return Math.floor(this.price(def) * (have > SELL_KEEP ? SELL_RATE : SELL_RATE_CORE));
   }
 
+  /** パックを販売しているセットか */
+  isPackable(setCode) {
+    return typeof setCode === 'string' && this.store.sets.some((s) => s.code === setCode)
+      && Object.values(this.store.defs).filter((d) => d.set === setCode && d.rarity !== 'basic' && d.rarity !== 'token').length >= PACK_SIZE;
+  }
+
   buyPack(setCode) {
+    if (typeof setCode !== 'string' || !this.store.sets.some((s) => s.code === setCode)) return { ok: false, error: 'セットが見つかりません' };
     const defs = Object.values(this.store.defs).filter((d) => d.set === setCode && d.rarity !== 'basic' && d.rarity !== 'token');
     if (defs.length < PACK_SIZE) return { ok: false, error: 'このセットはカードが少ないためパック販売はありません（シングル購入をご利用ください）' };
     if (this.data.gold < PACK_PRICE) return { ok: false, error: 'ゴールドが足りません' };
@@ -177,8 +215,11 @@ class Profile {
   }
 
   buy(defId, count = 1) {
-    const d = this.store.defs[defId];
-    if (!d || isBasic(d)) return { ok: false, error: '購入できないカードです' };
+    const d = typeof defId === 'string' && Object.prototype.hasOwnProperty.call(this.store.defs, defId) ? this.store.defs[defId] : null;
+    if (!d || isBasic(d) || d.rarity === 'token') return { ok: false, error: '購入できないカードです' };
+    count = intIn(count, 1, BUY_MAX);
+    if (!count) return { ok: false, error: `購入枚数は1〜${BUY_MAX}の整数で指定してください` };
+    if (!(this.price(d) > 0)) return { ok: false, error: '購入できないカードです' };
     const cost = this.price(d) * count;
     if (this.data.gold < cost) return { ok: false, error: 'ゴールドが足りません' };
     this.data.gold -= cost;
@@ -189,9 +230,11 @@ class Profile {
   }
 
   sell(defId, count = 1) {
-    const d = this.store.defs[defId];
+    const d = typeof defId === 'string' && Object.prototype.hasOwnProperty.call(this.store.defs, defId) ? this.store.defs[defId] : null;
+    if (!d || isBasic(d) || d.rarity === 'token') return { ok: false, error: '売却できないカードです' };
     const have = this.data.collection[defId] || 0;
-    if (!d || have < count) return { ok: false, error: '所持数が足りません' };
+    count = intIn(count, 1, Math.max(1, have));
+    if (!count || have < count) return { ok: false, error: '所持数が足りません' };
     // デッキで使用中の枚数を下回らないか確認
     const used = Math.max(0, ...this.data.decks.map((k) => k.cards[defId] || 0));
     let g = 0;
@@ -213,6 +256,7 @@ class Profile {
   }
 
   claimQuest(id) {
+    if (typeof id !== 'string') return { ok: false, error: 'クエストが見つかりません' };
     const q = this.getDaily().quests.find((x) => x.id === id);
     if (!q) return { ok: false, error: 'クエストが見つかりません' };
     if (q.claimed) return { ok: false, error: '受け取り済みです' };
@@ -286,13 +330,15 @@ class Profile {
         quests.push({ id: q.id, desc: q.desc, progress: q.progress, goal: q.goal, add, done: q.progress >= q.goal, reward: q.reward });
       }
     }
-    const achievements = valid ? this.checkAchievements(m) : [];
+    // extraAchievements: この試合の前に別の処理（キャンペーン報酬）で解除・付与済みの実績
+    const achievements = [...(m.extraAchievements || []), ...(valid ? this.checkAchievements(m) : [])];
     for (const a of achievements) breakdown.push({ label: `実績「${a.name}」`, gold: a.reward, achievement: true });
     const matchGold = breakdown.filter((b) => !b.achievement).reduce((a, b) => a + b.gold, 0);
     this.data.gold += matchGold; // 実績分は checkAchievements で付与済み
     const total = breakdown.reduce((a, b) => a + b.gold, 0);
     this.data.history.unshift({
       date: this.now().toISOString(), kind: m.kind, opponent: m.opponent || '', oppColors: m.oppColors || [], deck: m.deckName || '',
+      ...(m.stage ? { stage: m.stage } : {}), ...(m.level ? { level: m.level } : {}),
       result: m.result, turns: m.turns || 0, reward: total,
     });
     this.data.history.length = Math.min(this.data.history.length, M.HISTORY_MAX);
@@ -307,4 +353,4 @@ class Profile {
   reward(kind, won) { return this.recordMatch({ kind, result: won ? 'win' : 'loss' }).reward; }
 }
 
-module.exports = { Profile, PRICES, PACK_PRICE, PACK_SLOTS, PACK_SIZE, SELL_RATE, SELL_RATE_CORE, SELL_KEEP, REWARDS };
+module.exports = { Profile, intIn, BUY_MAX, PRICES, PACK_PRICE, PACK_SLOTS, PACK_SIZE, SELL_RATE, SELL_RATE_CORE, SELL_KEEP, REWARDS };

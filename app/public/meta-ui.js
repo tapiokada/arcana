@@ -63,8 +63,15 @@ function metaDailyPanel(p) {
         h('div', { class: 'm-quest-head' }, h('span', { class: 'm-quest-desc' }, q.desc), h('span', { class: 'm-quest-num' }, `${q.progress}/${q.goal}`)),
         h('div', { class: 'm-quest-row' }, metaBar((q.progress / q.goal) * 100, done ? 'ok' : ''),
           q.claimed ? h('span', { class: 'm-claimed' }, '受取済')
-            : h('button', { class: done ? 'primary small' : 'small', disabled: !done, onclick: metaClaim(q) }, `${q.reward} G`)));
+            : h('button', { class: 'm-claim ' + (done ? 'primary small' : 'small'), disabled: !done, onclick: metaClaim(q), title: `報酬 ${q.reward} G` },
+              done ? `受け取る ${q.reward}G` : '未達成')));
     }));
+}
+
+/** 対戦記録の相手（色つき）。例: 見習い剣士ルーク（キャンペーン1） 白緑 */
+function metaOppLabel(x) {
+  const name = x.opponent || (x.kind === 'ai' ? 'AI' : '通信相手');
+  return x.oppColors && x.oppColors.length ? `${name} ${colorsJa(x.oppColors)}` : name;
 }
 
 function metaHistoryPanel(p) {
@@ -77,7 +84,8 @@ function metaHistoryPanel(p) {
       h('span', {}, `連勝 ${t.streak}（最高 ${t.best}）`)),
     hist.length ? h('div', { class: 'm-hist' }, hist.map((x) => h('div', { class: 'm-hist-row ' + x.result },
       h('span', { class: 'm-res' }, RESULT_JA[x.result] || x.result),
-      h('span', { class: 'm-opp' }, `${x.kind === 'ai' ? 'AI' : x.opponent || '通信'}${x.oppColors && x.oppColors.length ? '（' + colorsJa(x.oppColors) + '）' : ''}`),
+      h('span', { class: 'm-opp', title: metaOppLabel(x) }, x.opponent || (x.kind === 'ai' ? 'AI' : '通信相手'),
+        x.oppColors && x.oppColors.length ? h('small', { class: 'm-opp-col' }, colorsJa(x.oppColors)) : null),
       h('span', { class: 'm-deck' }, x.deck || ''),
       h('span', { class: 'm-turns' }, `${x.turns}T`),
       h('span', { class: 'm-gold' }, `+${x.reward}G`))))
@@ -155,10 +163,22 @@ function renderResultModal(modal) {
 }
 
 /** ショップ: パック・パネルのコレクション表示 */
+function metaSetCollection(code) {
+  return ((S.profile && S.profile.collectionSummary) || []).find((x) => x.code === code) || null;
+}
 function metaSetProgress(code) {
-  const c = ((S.profile && S.profile.collectionSummary) || []).find((x) => x.code === code);
+  const c = metaSetCollection(code);
   if (!c) return null;
-  return h('div', { class: 'm-col m-col-shop' }, h('div', { class: 'm-col-head' }, h('span', {}, `収集 ${c.owned}/${c.total}種類（${c.pct}%）`)), metaBar(c.pct, c.pct >= 100 ? 'ok' : ''));
+  const missing = c.total - c.owned;
+  return h('div', { class: 'm-col m-col-shop' },
+    h('div', { class: 'm-col-head' }, h('span', {}, `収集 ${c.owned}/${c.total}種類（${c.pct}%）`),
+      missing > 0 ? h('span', { class: 'm-missing' }, `未入手 ${missing}種類`) : h('span', { class: 'm-complete' }, 'コンプリート')),
+    metaBar(c.pct, c.pct >= 100 ? 'ok' : ''));
+}
+/** ショップのパック順: 収集率の低い（新しいカードが出やすい）セットを先に */
+function metaPackOrder(sets) {
+  const pct = (s) => { const c = metaSetCollection(s.code); return c ? c.pct : 0; };
+  return sets.map((s, i) => [s, i]).sort((a, b) => pct(a[0]) - pct(b[0]) || a[1] - b[1]).map(([s]) => s);
 }
 
 /** ショップ: 開封結果のカード（NEW と所持数の変化） */

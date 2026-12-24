@@ -7,7 +7,7 @@ const path = require('path');
 const { exec } = require('child_process');
 const { WebSocketServer } = require('ws');
 const { CardStore } = require('./lib/cardstore');
-const { Profile, PRICES, PACK_PRICE, PACK_SIZE, SELL_RATE, SELL_RATE_CORE, SELL_KEEP } = require('./lib/profile');
+const { Profile, intIn, BUY_MAX, PRICES, PACK_PRICE, PACK_SIZE, SELL_RATE, SELL_RATE_CORE, SELL_KEEP } = require('./lib/profile');
 const { Session } = require('./lib/session');
 const { DECK_RULES } = require('./lib/decks');
 const { typeLine } = require('../engine/cards');
@@ -49,32 +49,83 @@ function readBody(req, limit = 64 * 1024 * 1024) {
   });
 }
 
+/** JSON 本文を読み、オブジェクトでなければ 400 を返すための例外にする */
+async function readObj(req, limit) {
+  let b;
+  try { b = await readBody(req, limit); } catch (e) { throw Object.assign(new Error('リクエストの形式が不正です'), { status: 400 }); }
+  if (!b || typeof b !== 'object' || Array.isArray(b)) throw Object.assign(new Error('リクエストの形式が不正です'), { status: 400 });
+  return b;
+}
+
+// ---- 同一オリジン確認（他のWebサイトからの書き換え・DNSリバインディング対策） ----
+const LOCAL_HOST_RE = /^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i;
+/** Host ヘッダーがこのアプリ（ローカル）を指しているか */
+function hostOk(req) {
+  const host = req.headers.host;
+  return !host || LOCAL_HOST_RE.test(host);
+}
+/** Origin ヘッダーが無い（ブラウザ以外のツール）か、自分自身と同じオリジンなら許可 */
+function originOk(req) {
+  const origin = req.headers.origin;
+  if (origin === undefined) return true;
+  let u;
+  try { u = new URL(origin); } catch { return false; }
+  if (u.protocol !== 'http:' || !LOCAL_HOST_RE.test(u.host)) return false;
+  const host = req.headers.host || '';
+  const port = (h) => (h.match(/:(\d+)$/) || [])[1] || '80';
+  // ホスト名（localhost / 127.0.0.1）とポートが一致するもののみ
+  return u.host.toLowerCase() === host.toLowerCase() || (port(u.host) === port(host) && LOCAL_HOST_RE.test(host));
+}
+const isStr = (v, max = 200) => typeof v === 'string' && v.length > 0 && v.length <= max;
+
 const STATIC = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.md': 'text/markdown; charset=utf-8', '.json': 'application/json' };
 
 async function api(req, res, url) {
   const p = url.pathname;
   const M = req.method;
+  if (!hostOk(req)) return sendJson(res, 403, { ok: false, error: '許可されていないホストです' });
+  if (M !== 'GET' && M !== 'HEAD' && !originOk(req)) return sendJson(res, 403, { ok: false, error: '許可されていない呼び出し元です' });
   if (p === '/api/profile' && M === 'GET') return sendJson(res, 200, { profile: profile.public(), rules: DECK_RULES, prices: PRICES, packPrice: PACK_PRICE, sellRate: SELL_RATE, sellRateCore: SELL_RATE_CORE, sellKeep: SELL_KEEP, status: session.status() });
-  if (p === '/api/profile' && M === 'POST') { profile.update(await readBody(req)); return sendJson(res, 200, { ok: true, profile: profile.public() }); }
+  if (p === '/api/profile' && M === 'POST') { profile.update(await readObj(req, 64 * 1024)); return sendJson(res, 200, { ok: true, profile: profile.public() }); }
   if (p === '/api/cards' && M === 'GET') return sendJson(res, 200, { cards: cardList() });
   if (p === '/api/campaign' && M === 'GET') return sendJson(res, 200, require('./lib/campaign').campaignList(profile, store));
   if (p === '/api/sets' && M === 'GET') return sendJson(res, 200, { sets: store.sets.map(({ dir, ...s }) => ({ ...s, packable: Object.values(store.defs).filter((d) => d.set === s.code && d.rarity !== 'basic' && d.rarity !== 'token').length >= PACK_SIZE })), loadErrors: store.loadErrors });
   if (p === '/api/import' && M === 'POST') {
-    const b = await readBody(req);
+    const b = await readObj(req);
+    const files = b.files === undefined ? {} : b.files;
+    if (!b.setJson || !['string', 'object'].includes(typeof b.setJson) || !files || typeof files !== 'object' || Array.isArray(files) || Object.values(files).some((v) => typeof v !== 'string')) {
+      return sendJson(res, 400, { ok: false, errors: ['インポートデータの形式が不正です'] });
+    }
     let r;
-    try { r = store.importSet(b.setJson, b.files || {}); } catch (e) { r = { ok: false, errors: [e.message] }; }
+    try { r = store.importSet(b.setJson, files); } catch (e) { r = { ok: false, errors: [e.message] }; }
     if (r.ok) profile.grantStarters();
     profile.save();
     return sendJson(res, r.ok ? 200 : 400, r);
   }
   if (p.startsWith('/api/sets/') && M === 'DELETE') return sendJson(res, 200, store.deleteSet(decodeURIComponent(p.slice(10))));
-  if (p === '/api/decks' && M === 'POST') return sendJson(res, 200, profile.saveDeck(await readBody(req)));
+  if (p === '/api/decks' && M === 'POST') { const r = profile.saveDeck(await readObj(req, 1024 * 1024)); return sendJson(res, r.ok ? 200 : 400, r); }
   if (p.startsWith('/api/decks/') && M === 'DELETE') return sendJson(res, 200, profile.deleteDeck(decodeURIComponent(p.slice(11))));
-  if (p === '/api/shop/pack' && M === 'POST') { const b = await readBody(req); return sendJson(res, 200, profile.buyPack(b.set)); }
-  if (p === '/api/shop/buy' && M === 'POST') { const b = await readBody(req); return sendJson(res, 200, profile.buy(b.id, b.count || 1)); }
+  if (p === '/api/shop/pack' && M === 'POST') {
+    const b = await readObj(req, 4096);
+    if (!isStr(b.set, 16)) return sendJson(res, 400, { ok: false, error: 'セットが見つかりません' });
+    return sendJson(res, 200, profile.buyPack(b.set));
+  }
+  if (p === '/api/shop/buy' && M === 'POST') {
+    const b = await readObj(req, 4096);
+    if (!isStr(b.id) || (b.count !== undefined && !intIn(b.count, 1, BUY_MAX))) return sendJson(res, 400, { ok: false, error: `カードIDと枚数（1〜${BUY_MAX}の整数）を正しく指定してください` });
+    return sendJson(res, 200, profile.buy(b.id, b.count === undefined ? 1 : b.count));
+  }
   if (p === '/api/daily' && M === 'GET') { const daily = profile.getDaily(); profile.save(); return sendJson(res, 200, { daily }); }
-  if (p === '/api/daily/claim' && M === 'POST') { const b = await readBody(req); return sendJson(res, 200, profile.claimQuest(b.id)); }
-  if (p === '/api/shop/sell' && M === 'POST') { const b = await readBody(req); return sendJson(res, 200, profile.sell(b.id, b.count || 1)); }
+  if (p === '/api/daily/claim' && M === 'POST') {
+    const b = await readObj(req, 4096);
+    if (!isStr(b.id, 64)) return sendJson(res, 400, { ok: false, error: 'クエストが見つかりません' });
+    return sendJson(res, 200, profile.claimQuest(b.id));
+  }
+  if (p === '/api/shop/sell' && M === 'POST') {
+    const b = await readObj(req, 4096);
+    if (!isStr(b.id) || (b.count !== undefined && !intIn(b.count, 1, 9999))) return sendJson(res, 400, { ok: false, error: 'カードIDと枚数（1以上の整数）を正しく指定してください' });
+    return sendJson(res, 200, profile.sell(b.id, b.count === undefined ? 1 : b.count));
+  }
   return sendJson(res, 404, { error: 'not found' });
 }
 
@@ -98,15 +149,13 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': STATIC[path.extname(f)] || 'application/octet-stream' });
     res.end(fs.readFileSync(f));
   } catch (e) {
-    sendJson(res, 500, { ok: false, error: e.message, errors: [e.message] });
+    if (!res.headersSent) sendJson(res, e.status || 500, { ok: false, error: e.message, errors: [e.message] });
   }
 });
 
-const wss = new WebSocketServer({ server, path: '/ui' });
-wss.on('connection', (ws, req) => {
-  // ローカルからの接続のみ許可
-  const origin = req.headers.origin || '';
-  if (origin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) { ws.close(); return; }
+// 同じオリジン（このアプリの画面）からの接続のみ許可。不正なものはハンドシェイクの段階で 403 にする
+const wss = new WebSocketServer({ server, path: '/ui', verifyClient: ({ req }) => hostOk(req) && originOk(req), maxPayload: 1024 * 1024 });
+wss.on('connection', (ws) => {
   uiSockets.add(ws);
   session.onUiConnect((m) => ws.send(JSON.stringify(m)));
   ws.on('message', (buf) => { try { session.handle(JSON.parse(buf)); } catch (e) { ws.send(JSON.stringify({ t: 'error', msg: e.message })); } });

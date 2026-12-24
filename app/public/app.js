@@ -544,7 +544,7 @@ function renderShop() {
   el.append(h('h2', {}, '③ カード入手・売却'), h('div', { class: 'tabs' }, tab('pack', 'ブースターパック'), tab('buy', 'シングル購入'), tab('sell', '売却')));
   const refresh = async () => { await Promise.all([loadProfile(), loadCards()]); renderWho(); renderShop(); };
   if (S.shopTab === 'pack') {
-    for (const s of S.sets.filter((x) => x.packable !== false)) {
+    for (const s of metaPackOrder(S.sets.filter((x) => x.packable !== false))) {
       el.append(h('div', { class: 'panel pack', style: 'margin-bottom:12px' },
         h('div', { class: 'pack-art' }, s.code),
         h('div', { style: 'flex:1;min-width:0' }, h('b', {}, s.name), h('div', { class: 'muted' }, `${s.cardCount}種類 / 1パック8枚（コモン5・アンコモン2・レア以上1）`), s.description ? h('div', { class: 'muted', style: 'font-size:12px' }, s.description) : null, metaSetProgress(s.code)),

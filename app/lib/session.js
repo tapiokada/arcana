@@ -274,8 +274,12 @@ class Session {
     const oppColors = this.oppColors || [...tr.oppColors];
     const campaignRes = this.kind === 'ai' && result === 'win' && this.campaignStage ? campaign.grantClear(this.profile, this.store, this.campaignStage) : null;
     const r = this.profile.recordMatch({
-      kind: this.kind, result, conceded, opponent: this.opponentName, oppColors, deckName: this.deckName,
+      kind: this.kind, result, conceded, oppColors, deckName: this.deckName,
+      opponent: (this.kind === 'ai' && this.campaignStage && campaign.stageLabel(this.campaignStage)) || this.opponentName,
+      stage: this.kind === 'ai' ? this.campaignStage : null, level: this.kind === 'ai' ? this.aiLevel : null,
       turns: view ? view.turn : 0, counters,
+      // キャンペーン報酬（パック開封など）で解除した実績も結果画面の内訳・通知に含める
+      extraAchievements: campaignRes ? campaignRes.achievements : [],
     });
     this.lastEnd = {
       t: 'matchEnd', won: result === 'win', draw: result === 'draw', result, reason, kind: this.kind, opponent: this.opponentName, oppColors,
