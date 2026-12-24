@@ -484,7 +484,7 @@ function renderDeck() {
   const typeSel = h('select', { onchange: (e) => { f.type = e.target.value; drawGrid(); } }, h('option', { value: '' }, '全タイプ'), Object.entries(TYPE_JA).map(([k, v]) => h('option', { value: k, selected: f.type === k }, v)));
   const colorBtns = ['W', 'U', 'B', 'R', 'G', 'C'].map((c) => h('button', { class: `cbtn c-${c} ${f.colors.has(c) ? 'on' : ''}`, title: `${COLOR_JA[c]}のカードで絞り込む`, 'aria-pressed': String(f.colors.has(c)), onclick: (e) => { f.colors.has(c) ? f.colors.delete(c) : f.colors.add(c); e.currentTarget.classList.toggle('on'); e.currentTarget.setAttribute('aria-pressed', String(f.colors.has(c))); drawGrid(); } }, COLOR_JA[c]));
   const owned = h('label', {}, h('input', { type: 'checkbox', checked: f.owned, onchange: (e) => { f.owned = e.target.checked; drawGrid(); } }), ' 所持カードのみ');
-  const grid = h('div', { class: 'grid' });
+  const grid = h('div', { class: 'grid deck-grid' });
   left.append(h('div', { class: 'filters' }, h('h2', { style: 'margin:0 10px 0 0' }, '② デッキ作成'), q, typeSel, colorBtns, owned, h('span', { class: 'muted hint', style: 'font-size:12px' }, NO_HOVER.matches ? 'タップ: 追加 / −: 減らす / 長押し: 拡大' : 'クリック: 追加 / 右クリック: 削除')), grid);
 
   const inDeck = (id) => de.cards[id] || 0;
@@ -764,6 +764,61 @@ function renderSettings() {
 }
 
 // ---------- ゲーム画面 ----------
+
+// ---------- 対象の候補 ----------
+// 自分のものを対象にしたい効果か（強化・回復など）。分からなければ相手のものを先に出す
+function beneficialSource(c) {
+  const t = String((c && c.text) || '');
+  if (!t) return false;
+  if (/ダメージ|破壊|追放|-\d+\/-\d+|タップする|手札に戻す|オーナーの手札|捨て|生け贄|打ち消す|ブロックできない/.test(t)) return false;
+  return /\+\d+\/\+\d+|カウンターを|を得る|アンタップ|ライフを\d+点得る|破壊されない|呪禁/.test(t);
+}
+// 対象の候補（ID）を、ボタンに出す文と並び順に変える
+function targetChips(v, ids, srcCard) {
+  const me = v.you;
+  const list = ids.map((id) => {
+    if (id[0] === 'p') {
+      const i = +id.slice(1);
+      const pl = v.players[i];
+      const mine = i === me;
+      return { id, mine, kind: 0, label: mine ? `あなた（ライフ${pl.life}）` : `相手プレイヤー（ライフ${pl.life}）`, title: pl.name };
+    }
+    let c = v.battlefield.find((x) => x.id === id);
+    let where = '';
+    let owner = c ? c.controller : null;
+    if (!c) {
+      const st = v.stack.find((s) => s.card && s.card.id === id);
+      if (st) { c = st.card; owner = st.controller; where = 'スタック'; }
+    }
+    if (!c) {
+      const pi = v.players.findIndex((p) => p.graveyard.some((x) => x.id === id));
+      if (pi >= 0) { c = v.players[pi].graveyard.find((x) => x.id === id); owner = pi; where = '墓地'; }
+    }
+    if (!c) return { id, mine: false, kind: 3, label: id, title: id };
+    const mine = owner === me;
+    const pt = c.power !== undefined && c.power !== null ? ` ${c.power}/${c.toughness}` : '';
+    const dmg = c.damage && !where ? `（ダメージ${c.damage}）` : '';
+    const tp = !where && c.tapped ? '（タップ）' : '';
+    const label = `${mine ? 'あなた' : '相手'}${where ? 'の' + where : ''}：${c.name}${pt}${dmg}${tp}`;
+    return { id, mine, kind: where ? 2 : 1, label, title: c.text || c.name, card: c };
+  });
+  // 名前も状態も同じものが残る場合は番号をつけて区別する（押す前に盤面のカードが光るので位置で見分けられる）
+  const seen = {};
+  for (const t of list) { seen[t.label] = (seen[t.label] || 0) + 1; }
+  const idx = {};
+  for (const t of list) if (seen[t.label] > 1) { idx[t.label] = (idx[t.label] || 0) + 1; t.label += ` #${idx[t.label]}`; }
+  const ownFirst = beneficialSource(srcCard);
+  // 並び: 相手のもの → 自分のもの（強化などは逆）。それぞれパーマネント → プレイヤー → スタック・墓地
+  const rank = (t) => (t.mine === ownFirst ? 0 : 10) + [1, 0, 2, 3][t.kind];
+  return list.map((t, i) => ({ t, i })).sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i).map((x) => x.t);
+}
+// 候補のボタンに触れている間、盤面の対応するカード（プレイヤーの情報バー）を目立たせる
+function hlTarget(id, on) {
+  for (const el of document.querySelectorAll('#scr-game [data-tid]')) {
+    if (el.matches('button')) continue;
+    if (el.dataset.tid.split(' ').includes(id)) el.classList.toggle('tgt-hl', on);
+  }
+}
 const act = (action) => send({ t: 'action', action });
 const STEP_NAME = Object.fromEntries(STEP_SHORT);
 const STEP_ORDER = STEP_SHORT.map(([k]) => k);
@@ -938,7 +993,7 @@ function renderGame() {
     const card = cardEl(c, { small: true, cls: onclick ? 'clickable' : '' });
     const kws = (c.keywordsJa || []).map((k) => KW_SHORT[k] || k);
     if (kws.length) card.append(h('div', { class: 'kws' }, kws.slice(0, 3).map((k) => h('span', {}, k)), kws.length > 3 ? h('span', {}, `+${kws.length - 3}`) : null));
-    return h('div', { class: cls, onclick },
+    return h('div', { class: cls, onclick, 'data-tid': c.id },
       card,
       atkNum[c.id] ? h('div', { class: 'anum', title: `攻撃クリーチャー${atkNum[c.id]}` }, atkNum[c.id]) : null,
       c.damage ? h('div', { class: 'dmg' }, `-${c.damage}`) : null,
@@ -964,6 +1019,7 @@ function renderGame() {
     const el = permEl(g.cards[0]);
     if (g.cards.length > 1) {
       el.classList.add('grp');
+      el.dataset.tid = g.cards.map((c) => c.id).join(' ');
       el.append(h('div', { class: 'gcount', title: `${g.cards[0].name} ${g.cards.length}枚` }, '×' + g.cards.length));
     }
     return el;
@@ -996,7 +1052,7 @@ function renderGame() {
     const pid = 'p' + p;
     const t = isTarget(pid);
     const pool = Object.entries(pl.pool).filter(([, n]) => n > 0).map(([c, n]) => `<span class="mana ${c}">${n}</span>`).join('');
-    return h('div', { class: `pbar ${v.active === p ? 'active-turn' : ''} ${hasPrio(p) ? 'has-prio' : ''} ${t ? 'targetable' : ''}`, 'data-p': p, onclick: t ? () => pickTarget(pid) : null },
+    return h('div', { class: `pbar ${v.active === p ? 'active-turn' : ''} ${hasPrio(p) ? 'has-prio' : ''} ${t ? 'targetable' : ''}`, 'data-p': p, 'data-tid': pid, onclick: t ? () => pickTarget(pid) : null },
       h('span', { class: 'life', title: 'ライフ' }, '♥ ' + pl.life),
       h('span', { class: 'nm' }, pl.name + (p === me && !mobile ? '（あなた）' : '')),
       hasPrio(p) ? h('span', { class: 'prio', title: '優先権（いま行動できるプレイヤー）' }, mobile ? '●' : '●優先権') : null,
@@ -1027,8 +1083,16 @@ function renderGame() {
     prompt.append(targeting.kind === 'choosePerm'
       ? h('div', {}, `👑 ${dec.name}：相手にコントロールを渡すものを1つ選んでください（マナ総量が最も大きいもの）`)
       : h('div', {}, '🎯 ', src ? h('b', { class: 'src' }, `《${src}》`) : null, `の対象を選んでください（${i + 1}/${targeting.slots.length}）: `, h('b', {}, curSlot.label || specJa(curSlot.spec))));
-    const names = (id) => (id[0] === 'p' ? v.players[+id.slice(1)].name : (v.battlefield.find((c) => c.id === id) || v.stack.map((s) => s.card).find((c) => c && c.id === id) || v.players.flatMap((p) => p.graveyard).find((c) => c.id === id) || { name: id }).name);
-    prompt.append(h('div', { class: 'chips' }, curSlot.options.map((id) => h('button', { onclick: () => pickTarget(id) }, names(id))),
+    // 対象の候補ボタン: だれのものか・P/T・ライフを書き、相手のものを先に並べる（自分を強化する呪文などは自分のものを先に）
+    let srcCard = null;
+    if (targeting.kind === 'action') srcCard = targeting.action.cardId ? myHand.find((c) => c.id === targeting.action.cardId) : v.battlefield.find((c) => c.id === targeting.action.permId);
+    const chipList = targetChips(v, curSlot.options, srcCard);
+    prompt.append(h('div', { class: 'chips' }, chipList.map((t) => h('button', {
+      class: `tchip ${t.mine ? 'mine' : 'theirs'}`, 'data-tid': t.id, title: t.title,
+      onclick: () => pickTarget(t.id),
+      onpointerenter: (e) => { hlTarget(t.id, true); if (t.card && e.pointerType === 'mouse') showPreview(t.card); }, onpointerleave: () => hlTarget(t.id, false), onpointerdown: () => hlTarget(t.id, true),
+      onfocus: () => hlTarget(t.id, true), onblur: () => hlTarget(t.id, false),
+    }, t.label)),
       curSlot.optional ? h('button', { onclick: () => pickTarget(null), style: 'border-style:dashed' }, '選ばない（0体）') : null));
     if (targeting.kind === 'action') buttons.append(h('button', { onclick: () => { S.ui = {}; renderGame(); } }, 'キャンセル'));
   } else if (dec) {
@@ -1147,7 +1211,7 @@ function renderGame() {
   // スタック
   const stack = h('div', { class: 'stack' }, v.stack.map((s) => {
     const t = s.card && isTarget(s.card.id);
-    return h('div', { class: `item ${s.controller === me ? 'mine' : 'theirs'}`, title: s.targets.length ? '対象: ' + s.targets.map((x) => x.name).join('、') : '' },
+    return h('div', { class: `item ${s.controller === me ? 'mine' : 'theirs'}`, 'data-tid': s.card ? s.card.id : null, title: s.targets.length ? '対象: ' + s.targets.map((x) => x.name).join('、') : '' },
       s.card ? cardEl(s.card, { small: true, cls: t ? 'targetable' : '', onclick: t ? () => pickTarget(s.card.id) : null })
         : h('div', { class: 'ab' }, h('b', {}, s.name), ' の能力', s.targets.length ? h('div', {}, '→ ' + s.targets.map((x) => x.name).join('、')) : null));
   }));

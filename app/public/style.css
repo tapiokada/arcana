@@ -230,12 +230,15 @@ main { height: calc(100vh - var(--tb)); height: calc(100dvh - var(--tb)); overfl
 #menu { position: fixed; z-index: 60; background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 4px; display: flex; flex-direction: column; min-width: 180px; }
 #menu button { text-align: left; border: none; background: none; padding: 8px 10px; }
 #menu button:hover { background: var(--panel2); }
-#toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 70; display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
+/* トースト: 画面上部（上のバーのすぐ下）の中央に出し、下の操作欄（指示・ダメージ予定・ボタン）を隠さない */
+#toast { position: fixed; top: calc(var(--tb) + 8px); left: 50%; transform: translateX(-50%); z-index: 70; display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; width: max-content; max-width: min(640px, calc(100vw - 24px)); }
+#toast div { box-shadow: 0 6px 20px #000a; text-align: center; }
 #toast div { background: #3a1f24; border: 1px solid var(--danger); padding: 8px 16px; border-radius: 8px; animation: fade 4s forwards; }
 #toast div.info { background: #1f3a2a; border-color: var(--ok); }
 /* ブロックできない攻撃クリーチャー（ブロック・クリーチャーを選んでいるとき） */
 .slot.block-illegal .card { filter: grayscale(.7) brightness(.55); cursor: not-allowed; }
-.slot.block-illegal .att { background: #7a2530e6; }
+/* 「ブロック不可」はキーワード（左下）と重ならないよう、カードの中央に横帯で出す */
+.slot.block-illegal .att { background: #7a2530ee; top: 50%; bottom: auto; transform: translateY(-50%); padding: 2px 1px; font-weight: 800; border: 1px solid #ff9c9c88; white-space: normal; overflow: visible; line-height: 1.15; font-size: clamp(9px, calc(var(--w) * .13), 12px); }
 .slot.menace-warn .att { background: #b0503ae6; }
 @keyframes fade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 .result { font-size: 40px; font-weight: 900; text-align: center; margin: 10px 0; }
@@ -438,3 +441,41 @@ input, select, textarea { max-width: 100%; }
 .mfirst span { font-size: 12px; opacity: .85; display: inline-block; }
 .mfirst.second { color: #9fd0f5; }
 @media (max-height: 500px) { .mfirst { margin: -4px 0 4px; font-size: 13px; } }
+
+/* ---- 対象の候補ボタン: 相手のもの（赤みの縁）と自分のもの（青みの縁）。触れると盤面の対応するカードが光る ---- */
+.prompt .chips button.tchip.theirs { border-color: #c8604a; }
+.prompt .chips button.tchip.mine { border-color: #4a86c8; }
+.prompt .chips button.tchip:hover, .prompt .chips button.tchip:focus-visible { background: #3a3350; }
+.slot.tgt-hl .card, .stack .item.tgt-hl .card { box-shadow: 0 0 0 4px #fff, 0 0 0 7px #ff4fd8, 0 0 26px 6px #ff4fd8 !important; animation: none; }
+.slot.tgt-hl { z-index: 6; }
+.slot:not(.tapped).tgt-hl { transform: translateY(-4px) scale(1.06); }
+.pbar.tgt-hl { box-shadow: 0 0 0 3px #ff4fd8, 0 0 18px #ff4fd8; animation: none; }
+@media (hover: none) { .prompt .chips button { min-height: 36px; padding: 3px 9px; } }
+/* 効果音ボタン: タッチ端末では押しやすい大きさ（44×44）にする */
+@media (pointer: coarse) {
+  #sfx-toggle { min-width: 44px; min-height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; flex: none; }
+  #topbar { padding-top: 0; padding-bottom: 0; }
+}
+@media (pointer: coarse) and (max-width: 600px) { :root { --tb: 46px; } }
+/* デッキ作成のカード一覧: 横幅いっぱいに列を並べ、中央にそろえる */
+.grid.deck-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); justify-items: center; }
+@media (max-width: 600px) {
+  .grid.deck-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 8px; padding: 10px 0; }
+  .grid.deck-grid .cell > .card { --w: min(176px, calc((100vw - 24px - 8px) / 2 - 6px)) !important; }
+}
+/* 横向きのスマホ: 右の操作欄と、選んでいる相手のカード（上側）を隠さないよう、盤面の下（手札の上）に出す */
+@media (max-height: 500px) { body[data-screen="game"] #toast { top: auto; bottom: 8px; left: calc((100vw - var(--actw)) / 2); max-width: calc(100vw - var(--actw) - 24px); } }
+/* 縦向きのスマホ・タブレット: 相手と自分の盤面を同じ大きさの基準でそろえる。
+   空の欄も高さを保ち（片方だけ大きくならない）、カードの大きさに上限を設ける */
+@media (max-width: 1000px) and (min-height: 501px) {
+  .bf-half .zone.perms.empty { flex: 66 1 0; }
+  .bf-half .zone.lands.empty { flex: 34 1 0; }
+}
+@media (max-width: 1000px) and (min-width: 700px) and (min-height: 800px) {
+  .bf-half .zone.perms.empty { flex: 70 1 0; }
+  .bf-half .zone.lands.empty { flex: 30 1 0; }
+}
+@media (max-width: 600px) and (min-height: 501px) {
+  .zone.perms .slot { --maxw-perm: 90px; }
+  .zone.lands .slot { --maxw-land: 56px; }
+}
